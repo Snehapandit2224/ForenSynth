@@ -1,0 +1,25 @@
+# ForenSynth v2 core (Python 3.9+). Everything here and below is free and open source.
+#   py -3.9 -m venv .venv && .venv\Scripts\python -m pip install -r requirements.txt
+pydantic>=2,<3
+pyyaml>=6
+networkx>=3,<3.3
+rapidfuzz>=3
+requests>=2.25
+langgraph>=0.6,<1
+langgraph-checkpoint-sqlite>=2
+numpy<2
+opencv-python-headless>=4.8
+python-dotenv>=1
+pytest>=7
+
+# ---- optional, free, local models (install only what you use) ----------------------------
+# speech to text (asr_backend: faster_whisper):            pip install faster-whisper
+# voice prints for ER (voice_backend: speechbrain):        pip install speechbrain
+# speaker separation (diarization: true; free HF token +
+#   accept the pyannote/speaker-diarization-3.1 licence):  pip install pyannote.audio
+# person counts (detector: rtdetr, Apache 2.0):           pip install transformers torch pillow
+# local LLM / vision model (provider: ollama):            install Ollama from ollama.com, then
+#                                                          ollama pull qwen2.5:3b && ollama pull qwen2.5vl:3b
+# Hosted free tiers (provider: groq / gemini) need only an API key in .env:
+#   GROQ_API_KEY=...   (https://console.groq.com/keys)
+#   GEMINI_API_KEY=... (https://aistudio.google.com/apikey)

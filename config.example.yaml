@@ -1,0 +1,57 @@
+# Copy to config.yaml and pass with --config config.yaml. Every field is optional.
+# All providers are free: groq / gemini free tiers (API key in .env), or ollama on your machine.
+# Free tiers may log prompts: send synthetic or semi-synthetic evidence only (proposal §9).
+llm:
+  provider: groq              # groq | gemini | ollama | scripted | replay | none
+  text_model: openai/gpt-oss-20b
+  reasoning_model: openai/gpt-oss-120b
+  vision_model: meta-llama/llama-4-scout-17b-16e-instruct
+  gemini_model: gemini-2.5-flash
+  ollama_text_model: qwen2.5:3b
+  ollama_vision_model: qwen2.5vl:3b
+  cache_dir: .cache/llm
+  budget_calls: 60            # per case, network calls only (cache hits are free)
+  stage_budgets: {er.propose: 15, moment.propose: 15}   # so ER can't starve the Critique and planner
+  batch_size: 20              # pairs per batched call (Groq / Gemini)
+  batch_size_ollama: 10       # small local models get shorter lists
+  # rpm / tpm: requests and tokens per minute for the throttle. Leave unset for the provider's
+  # free-tier default (groq 30 / 8000, gemini 10 / 250000, ollama none); check your console.
+  # rpm: 30
+  # tpm: 8000
+  num_ctx: 8192               # Ollama context window (its default silently truncates long prompts)
+  seed: 7                     # Ollama: fixed seed for repeatable output
+video_llm:                    # video model, separate from text; omit to use `llm` for video too
+  provider: gemini            # free tier: use an AI Studio key from a project WITHOUT billing enabled
+  gemini_model: gemini-2.5-flash
+video_fallback_llm:           # whole-case fallback when the video model is unavailable
+  provider: ollama
+  ollama_vision_model: qwen2.5vl:7b
+video_fallback: case          # case | off  (evaluation runs force off: one video model per result)
+video_max_steps: 4            # tool-loop calls per clip
+asr_backend: none             # none | faster_whisper
+asr_model: small
+asr_language: en              # English by default
+voice_backend: none          # none | speechbrain (pip install speechbrain): voice prints for ER
+diarization: false
+detector: none                # none | rtdetr
+pause_for_review: false       # or use: python -m forensynth run <bundle> --pause
+thresholds:                   # set on VALIDATION data only (proposal §8)
+  tau_same_moment_s: 5
+  eps_explicit_s: 30
+  just_now_horizon_s: 900
+  voice_similarity: 0.72
+  voice_min_speech_s: 8
+  max_rounds: 3
+ablation:                     # every switch on by default; turn one off for an ablation
+  identity_checker: true
+  solver: true
+  offsets: true
+  same_moment: true
+  rival_explanations: true
+  pass_b: true
+  case_brief: true
+  planner: true
+  loop: true
+  modality.text: true
+  modality.audio: true
+  modality.video: true

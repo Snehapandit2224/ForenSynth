@@ -1,0 +1,42 @@
+id: chain_snatching@1
+title: Chain snatching from a two-wheeler
+description: >
+  One or two people on a motorbike or scooter ride up to a pedestrian, pull a chain or
+  necklace from their neck and ride away. Helmets often hide faces, so vehicles and number
+  plates carry identity.
+roles:
+  - {name: accused, description: a rider or pillion rider who snatches or drives,
+     aliases: [suspect, offender, culprit, snatcher, accused person, lookout, accomplice, look-out]}
+  - {name: victim, description: the person whose chain is taken, aliases: [injured party]}
+  - {name: witness, description: someone who saw part of the incident,
+     aliases: [eyewitness, bystander, onlooker, passer-by, passerby]}
+role_conflicts: [[accused, witness], [accused, victim]]
+compatible_types: [[snatch, assault]]   # one happening, labelled differently by different sources
+entity_types: [person, group, vehicle, account]
+event_types:
+  - name: ride_up
+    definition: a vehicle with one or two riders approaches the victim
+    keywords: [bike, scooter, rode up, came on a, motorbike, two-wheeler]
+    identity_cues: [number plate, vehicle colour, make, helmet colour]
+  - name: snatch
+    definition: a chain or necklace is pulled from the victim
+    keywords: [snatched, pulled, grabbed my chain, necklace, chain]
+    serious: true
+  - name: assault
+    definition: the victim is pushed, dragged or hurt
+    keywords: [pushed, fell, dragged, hurt, injured]
+    serious: true
+  - name: ride_away
+    definition: the vehicle leaves quickly
+    keywords: [sped off, rode away, fled, escaped]
+    identity_cues: [number plate, direction]
+  - name: observe
+    definition: a person watches part of the incident
+    keywords: [saw, noticed, watching]
+  - name: report
+    definition: someone tells the police
+    keywords: [complaint, called the police, statement]
+expected_order:
+  - [ride_up, snatch]
+  - [snatch, ride_away]
+typical_locations: [road, pavement, junction]
