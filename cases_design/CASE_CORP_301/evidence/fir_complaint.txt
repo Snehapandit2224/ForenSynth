@@ -1,0 +1,51 @@
+FIRST INFORMATION REPORT
+(Under Section 154 Cr.P.C.)
+
+1. District: Bengaluru City          P.S.: Cyber Crime Police Station, Bengaluru
+   FIR No.: 0217/2026                 Date: 20/11/2026
+2. Act(s) / Section(s): Information Technology Act, 2000 - Sections 43, 66; IPC Section 408
+3. (a) Day of occurrence: Wednesday        Date from: 18/11/2026   Date to: 18/11/2026
+       Time period: night                  Time from: 22:00        Time to: 23:00
+   (b) Information received at P.S.: Date 20/11/2026, Time 11:40 hrs
+   (c) General Diary reference: Entry No. 31, Time 11:40 hrs
+4. Type of information: Written
+5. Place of occurrence: Veltrix Robotics Pvt. Ltd., R&D floor (3rd floor), Outer Ring Road, Bengaluru
+6. Complainant / Informant:
+   (a) Name: Priya Nair
+   (b) Father's / Husband's name: Ramesh Nair
+   (c) Age: 41
+   (d) Occupation: Head of Security, Veltrix Robotics Pvt. Ltd.
+   (e) Address: Veltrix Robotics Pvt. Ltd., Outer Ring Road, Bengaluru
+7. Details of known / suspected / unknown accused with full particulars:
+   Arjun Mehta, Senior Engineer, R&D, Veltrix Robotics Pvt. Ltd.
+8. Reasons for delay in reporting: The upload was found in a security audit on the morning of 19/11/2026; the
+   company completed its internal review before reporting.
+9. Particulars of properties stolen / involved: Design files of the robotic gripper "Project Kestrel"
+   (file kestrel_gripper_v4.zip, about 84 MB); access badge no. 4412; company account "amehta".
+10. Total value of property: Not assessed
+
+12. First Information contents:
+
+I am the Head of Security at Veltrix Robotics. I am submitting this complaint on behalf of the company.
+
+On 19/11/2026 at about 9 in the morning our data loss prevention system showed an alert from the previous night.
+At 22:41 on 18/11/2026 a file named kestrel_gripper_v4.zip, about 84 MB, was uploaded from workstation WS-RD-17 on
+the R&D floor to an outside file sharing site. The upload was made from the company account "amehta", which belongs
+to our senior engineer Arjun Mehta. The file holds the complete design of our new robotic gripper, Project Kestrel,
+which has not been released.
+
+Our access control records show that badge no. 4412, which is issued to Arjun Mehta, opened the R&D server room
+door at about 10:30 in the night on 18/11/2026. The workstation WS-RD-17 is inside that room. I believe that Arjun
+Mehta entered the server room using his badge and uploaded the design files to the outside site.
+
+The night security guard, Suresh, told me that he saw a man in a grey hoodie and a cap near the server room at
+about that time. A contract lab technician was also seen in the building that night, although his shift ends at
+6 in the evening.
+
+I suspect that the design files were sold to a competing company. I request that action may be taken against the
+accused and the files recovered.
+
+Action taken: Since the above information reveals commission of offences u/s 43, 66 IT Act and 408 IPC, the case
+is registered and taken up for investigation.
+
+Signature of complainant: Priya Nair

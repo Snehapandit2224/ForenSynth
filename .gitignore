@@ -1,0 +1,70 @@
+# Secrets
+.env
+.env.local
+
+# Virtual environment
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Database files
+*.db
+*.sqlite
+*.db-shm
+*.db-wal
+
+# Generated pipeline outputs: every run writes them again
+output/
+*.mp4
+*.pdf
+
+# Evidence media for new cases (126 MB, its own git repo): kept out of this repo
+Evidence Generation 2/
+
+# Answer keys: the system must never see them, and they give away the solution
+*Ground Truth*.docx
+*_answer_key.json
+answer_keys/
+
+# Research paper (unpublished)
+ForenSynth_Research_Paper*.docx
+
+# Old cases and their runs (not part of the current system)
+cases/
+cases_real/
+cases_realistic/
+cases_realistic_hard/
+cases_scenarios/
+GENERATOR_FIXED/
+agents/field_agents/video_agent/clips/
+agents/field_agents/video_agent/runs/
+agents/field_agents/video_agent/runs_mislabelled/
+agents/field_agents/video_agent/overrides_CASE_*.json
+
+# One-off debugging scripts and editor settings
+debug_case.py
+check_er.py
+STORAGE.py
+pyrightconfig.json
+
+# Word lock files
+~$*
+
+# IDE
+.vscode/
+.idea/
+*.code-workspace
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/

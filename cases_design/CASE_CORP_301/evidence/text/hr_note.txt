@@ -1,0 +1,19 @@
+Veltrix Robotics Pvt. Ltd. - Human Resources
+Note for the security review, 19/11/2026
+
+Requested by: Priya Nair, Head of Security
+Prepared by: Lakshmi Iyer, HR Manager
+
+Arjun Mehta - Senior Engineer, R&D. Badge no. 4412, account amehta. Day shift, 9:30 to 18:30. Tall, about six
+feet one, with a full beard and glasses. On approved leave on 18/11/2026 and 19/11/2026 for a family wedding in
+Mysuru; the leave was applied for on 02/11/2026.
+
+Karan Rao - Lab Technician on contract (through a staffing agency), R&D. Badge no. 7731. Day shift, 9:00 to
+18:00; he is not rostered for night work. Medium height and build, clean-shaven.
+
+Dev Sharma - Intern, R&D. Badge no. 2290. Day shift, flexible hours. Slim build. Often wears a grey hoodie.
+
+Shared workstations in the R&D server room, including WS-RD-17, are used by engineers and lab staff. Account
+passwords are personal and must not be shared.
+
+Lakshmi Iyer

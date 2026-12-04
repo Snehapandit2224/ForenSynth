@@ -1,0 +1,497 @@
+"""
+ForenSynth - the LLM clients every agent uses, and the checks of what an LLM
+says against its source.
+
+  GroqJSON     the cloud model (Groq) - the field agents (FIR, text, audio)
+  OllamaJSON   a local model (Ollama, qwen3.5:9b by default) - Case Brief, ER,
+               and the reasoning agents after them
+Both always ask for a JSON object and never raise: any failure (no key, no
+server, rate limit, unparseable reply) returns None, and the caller does
+without.
+
+  verify_quote      is this quote really in the source? (exact after
+                    whitespace/case normalisation, else a close fuzzy match)
+  ungrounded_words  which words of an LLM's sentence the source never uses
+An LLM may READ the evidence for us, never ADD to it.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import re
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+from rapidfuzz import fuzz
+
+try:
+    from groq import Groq as _GroqClient  # type: ignore
+    _GROQ_AVAILABLE = True
+except ImportError:
+    _GroqClient = None  # type: ignore
+    _GROQ_AVAILABLE = False
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(dotenv_path=Path(__file__).parents[1] / ".env")
+except ImportError:
+    pass
+
+log = logging.getLogger("forensynth.llm_client")
+
+GROQ_MODEL = "openai/gpt-oss-20b"
+
+# Fuzzy partial-match threshold for an evidence quote that isn't an exact
+# substring. 90 tolerates small LLM edits (punctuation, a fixed typo) but
+# rejects a paraphrase.
+QUOTE_MATCH_THRESHOLD = 90
+
+# Groq free-tier tokens-per-minute for gpt-oss-20b. Override with GROQ_TPM_LIMIT on a paid tier.
+TPM_LIMIT = int(os.environ.get("GROQ_TPM_LIMIT", "8000"))
+
+
+def _norm(text: str) -> str:
+    text = text.lower().replace("’", "'").replace("“", '"').replace("”", '"')
+    # models write typographic dashes ("two‑wheeler") the source doesn't
+    text = re.sub("[‐-―−]", "-", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def verify_quote(quote: str | None, source: str) -> bool:
+    """True if `quote` actually appears in `source` (see module docstring).
+    A quote stitched from several passages with "..." passes only if every
+    part does."""
+    if not quote or not str(quote).strip():
+        return False
+    # quotation marks inside a quote come back in another style, or not at all
+    s = re.sub("[\"'`]", "", _norm(source))
+    parts = [p.strip(" .,;:") for p in re.split(r"\.{3,}|…", re.sub("[\"'`]", "", _norm(str(quote))))]
+    parts = [p for p in parts if p]
+    if not parts or all(len(p) < 3 for p in parts):
+        return False
+    return all(p in s or fuzz.partial_ratio(p, s) >= QUOTE_MATCH_THRESHOLD
+               for p in parts if len(p) >= 3)
+
+
+_STOPWORDS = {
+    "the", "and", "with", "was", "were", "who", "that", "this", "from", "into", "onto", "about",
+    "wearing", "carrying", "person", "man", "men", "woman", "unknown", "described", "approx",
+    "approximately", "years", "year", "aged", "having", "their", "they", "his", "her", "one", "two",
+    # role vocabulary the model legitimately uses to describe people
+    "informant", "complainant", "victim", "witness", "suspect", "accused", "relative", "of",
+}
+
+
+def ungrounded_words(fragment: str | None, source: str) -> list[str]:
+    """Content words in an LLM-written fragment (e.g. a person's
+    description) that never appear in the source - the cheap check for
+    invented detail ('tall', 'bearded') in text that isn't a verbatim quote."""
+    src = set(re.findall(r"[a-z0-9]+", _norm(source)))
+    words = re.findall(r"[a-z0-9]+", _norm(fragment or ""))
+
+    def present(w: str) -> bool:
+        if w in src or w.rstrip("s") in src or f"{w}s" in src:
+            return True
+        # spelling variants (neighbor/neighbour, grey/gray)
+        return any(fuzz.ratio(w, x) >= 85 for x in src if x[:1] == w[:1] and abs(len(x) - len(w)) <= 2)
+
+    return [w for w in words if len(w) > 2 and w not in _STOPWORDS and not present(w)]
+
+
+def parse_json_object(text: str) -> dict | None:
+    """Tolerant JSON-object parser - strips code fences and falls back to the
+    outermost {...} span if the model wrapped its answer in prose."""
+    text = (text or "").strip()
+    text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.MULTILINE)
+    text = re.sub(r"```\s*$", "", text, flags=re.MULTILINE).strip()
+    try:
+        obj = json.loads(text)
+        return obj if isinstance(obj, dict) else None
+    except json.JSONDecodeError:
+        pass
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end <= start:
+        return None
+    try:
+        obj = json.loads(text[start:end + 1])
+        return obj if isinstance(obj, dict) else None
+    except json.JSONDecodeError:
+        return None
+
+
+class GroqJSON:
+    """Budgeted Groq JSON-mode caller. `available` is False when there is no
+    key / no groq package / --no-llm, and callers must handle that."""
+
+    def __init__(self, model: str = GROQ_MODEL, enabled: bool = True,
+                 max_calls: int = 20, min_interval_sec: float = 3.0):
+        self.model = model
+        self.max_calls = max_calls
+        self.min_interval_sec = min_interval_sec
+        self.calls_made = 0
+        self._last_call = 0.0
+        self._client = None
+        if enabled and _GROQ_AVAILABLE:
+            key = os.environ.get("GROQ_API_KEY", "")
+            if key:
+                self._client = _GroqClient(api_key=key)
+            else:
+                log.warning("GROQ_API_KEY not set - LLM extraction disabled, using fallback.")
+
+    @property
+    def available(self) -> bool:
+        return self._client is not None
+
+    label = "unlabelled"             # which agent is asking: set by the agent, for the reasoning trail
+
+    def ask(self, system: str, user: str, max_tokens: int = 4096) -> dict | None:
+        answer = self._ask(system, user, max_tokens)
+        if self.available:
+            record_call(self.label, self.model, system, user, answer)
+        return answer
+
+    def _ask(self, system: str, user: str, max_tokens: int = 4096) -> dict | None:
+        if not self.available:
+            return None
+        if self.calls_made >= self.max_calls:
+            log.warning("LLM call budget (%d) exhausted - using fallback.", self.max_calls)
+            return None
+        # Groq counts prompt + max_tokens against the per-minute token limit
+        # (8000 on the free tier), so a large max_tokens gets a request
+        # rejected outright (HTTP 413) even when the real answer is short.
+        prompt_est = int((len(system) + len(user)) / 3.2)
+        max_tokens = max(1024, min(max_tokens, TPM_LIMIT - prompt_est - 200))
+        for attempt in range(3):
+            wait = self.min_interval_sec - (time.time() - self._last_call)
+            if wait > 0:
+                time.sleep(wait)
+            self.calls_made += 1
+            self._last_call = time.time()
+            try:
+                resp = self._client.chat.completions.create(
+                    model=self.model,
+                    messages=[{"role": "system", "content": system},
+                              {"role": "user", "content": user}],
+                    response_format={"type": "json_object"},
+                    temperature=0.0,
+                    max_tokens=max_tokens,
+                    # Retries think less: long reasoning is what eats the token
+                    # budget and truncates the JSON in the first place.
+                    reasoning_effort="medium" if attempt == 0 else "low",
+                )
+                parsed = parse_json_object(resp.choices[0].message.content or "")
+                if parsed is not None:
+                    return parsed
+                log.warning("LLM returned unparseable JSON (attempt %d).", attempt + 1)
+            except Exception as exc:  # rate limit, network, invalid JSON-mode output...
+                msg = str(exc)
+                # Groq rejects JSON-mode output it can't validate but returns it
+                # as failed_generation - often salvageable (e.g. trailing prose).
+                body = getattr(exc, "body", None)
+                failed = (body.get("error", body) if isinstance(body, dict) else {}).get("failed_generation")
+                if failed:
+                    parsed = parse_json_object(failed)
+                    if parsed is not None:
+                        log.info("Recovered JSON from failed_generation (attempt %d).", attempt + 1)
+                        return parsed
+                log.warning("LLM call failed (attempt %d): %s", attempt + 1, msg[:200])
+                if "per day" in msg:
+                    # waiting seconds cannot help: let callers fall back now
+                    log.warning("Daily Groq limit reached - no more LLM calls in this run.")
+                    self._client = None
+                    return None
+                m = re.search(r"Limit (\d+), Requested (\d+)", msg)
+                if m:   # request too large for the TPM window - shrink the answer budget
+                    max_tokens = max(1024, max_tokens - (int(m.group(2)) - int(m.group(1))) - 300)
+                time.sleep(15 if "rate" in msg.lower() else 2)
+            if self.calls_made >= self.max_calls:
+                break
+        return None
+
+
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3.5:9b")
+OLLAMA_NUM_CTX = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
+# The Critique's model: a different family from the agents it checks, so that
+# it does not share their blind spots. Falls back to OLLAMA_MODEL if not pulled.
+CRITIQUE_MODEL = os.environ.get("CRITIQUE_MODEL", "llama3.1:8b")
+# How long Ollama keeps a model in memory after a request. ER, Timeline and
+# Roles run one after the other on the same model: it stays loaded between
+# them, and is freed only when another model is needed (make_room) or at the
+# end of a run (unload_all).
+OLLAMA_KEEP_ALIVE = os.environ.get("OLLAMA_KEEP_ALIVE", "30m")
+
+
+# The GPU's safety: before every local model call, if the GPU is at or above
+# GPU_MAX_TEMP (deg C), wait until it is down to GPU_RESUME_TEMP. A run gets
+# slower, never hotter. No nvidia-smi (no NVIDIA GPU): no check.
+GPU_MAX_TEMP = int(os.environ.get("GPU_MAX_TEMP", "83"))
+GPU_RESUME_TEMP = int(os.environ.get("GPU_RESUME_TEMP", "72"))
+GPU_MAX_WAIT_SEC = int(os.environ.get("GPU_MAX_WAIT_SEC", "900"))
+
+
+def gpu_temperature() -> int | None:
+    import shutil
+    import subprocess
+    smi = shutil.which("nvidia-smi")
+    if not smi:
+        return None
+    try:
+        out = subprocess.run([smi, "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=10).stdout
+        return max(int(x) for x in out.split() if x.strip().isdigit())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def wait_if_hot() -> None:
+    """Pause while the GPU is too hot (see GPU_MAX_TEMP)."""
+    t = gpu_temperature()
+    if t is None or t < GPU_MAX_TEMP:
+        return
+    log.warning("GPU at %d C (limit %d C): pausing until it is down to %d C", t, GPU_MAX_TEMP, GPU_RESUME_TEMP)
+    waited = 0
+    while t is not None and t > GPU_RESUME_TEMP and waited < GPU_MAX_WAIT_SEC:
+        time.sleep(15)
+        waited += 15
+        t = gpu_temperature()
+    log.warning("GPU at %s C after %d s: going on", t, waited)
+
+
+def _ollama(path: str, body: dict | None = None, timeout: float = 30) -> dict:
+    req = urllib.request.Request(OLLAMA_URL + path, json.dumps(body).encode() if body is not None else None,
+                                 {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
+def loaded_models() -> list[str]:
+    """The models Ollama has in memory now."""
+    try:
+        return [m.get("name") or m.get("model") for m in _ollama("/api/ps", None, 5).get("models", [])]
+    except (OSError, ValueError):
+        return []
+
+
+def unload_model(name: str) -> None:
+    try:
+        _ollama("/api/generate", {"model": name, "keep_alive": 0}, 30)
+    except (OSError, ValueError) as exc:
+        log.warning("Could not unload %s: %s", name, exc)
+
+
+def unload_all() -> None:
+    """Free the GPU: at the end of a run, and before the field agents (Whisper needs it)."""
+    for name in loaded_models():
+        unload_model(name)
+
+
+class OllamaJSON:
+    """The same ask() on a local Ollama model: no key, no daily limit, and the
+    text stays on this machine. Failures return None, as with GroqJSON."""
+
+    def __init__(self, model: str = OLLAMA_MODEL, enabled: bool = True, max_calls: int = 500):
+        self.model, self.max_calls, self.calls_made = model, max_calls, 0
+        self._up = enabled and self._has_model()
+
+    def _post(self, path: str, body: dict | None, timeout: float) -> dict:
+        req = urllib.request.Request(OLLAMA_URL + path, json.dumps(body).encode() if body is not None else None,
+                                     {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r)
+
+    def _has_model(self) -> bool:
+        try:
+            names = {m["name"] for m in self._post("/api/tags", None, 5).get("models", [])}
+        except (OSError, ValueError) as exc:
+            log.warning("Ollama is not running at %s (%s).", OLLAMA_URL, exc)
+            return False
+        if self.model not in names and f"{self.model}:latest" not in names:
+            log.warning("Ollama has no model %s - run: ollama pull %s", self.model, self.model)
+            return False
+        return True
+
+    @property
+    def available(self) -> bool:
+        return self._up
+
+    def make_room(self) -> None:
+        """Unload every OTHER model, so that only this one is in GPU memory.
+        The same model already loaded stays: no reload between agents."""
+        if self._up:
+            for name in loaded_models():
+                if name not in (self.model, f"{self.model}:latest"):
+                    unload_model(name)
+
+    def unload(self) -> None:
+        """Free the GPU now instead of after the keep-alive time."""
+        if self._up:
+            try:
+                self._post("/api/generate", {"model": self.model, "keep_alive": 0}, 30)
+            except (OSError, ValueError) as exc:
+                log.warning("Could not unload %s: %s", self.model, exc)
+
+    label = "unlabelled"             # which agent is asking: set by the agent, for the reasoning trail
+
+    def ask(self, system: str, user: str, max_tokens: int = 4096, schema: dict | None = None) -> dict | None:
+        if self.available:
+            wait_if_hot()                    # never load the GPU further while it is hot
+        answer = self._ask(system, user, max_tokens, schema)
+        if self.available:
+            record_call(self.label, self.model, system, user, answer)
+        return answer
+
+    def _ask(self, system: str, user: str, max_tokens: int = 4096, schema: dict | None = None) -> dict | None:
+        """`schema`: a JSON schema the answer is forced into."""
+        if not self.available:
+            return None
+        # Ollama silently cuts a prompt that does not fit its context
+        room = OLLAMA_NUM_CTX - int((len(system) + len(user)) / 3.0)
+        if room < 700:
+            log.warning("Prompt too long for num_ctx=%d - raise OLLAMA_NUM_CTX.", OLLAMA_NUM_CTX)
+            return None
+        for attempt in range(2):
+            if self.calls_made >= self.max_calls:
+                log.warning("LLM call budget (%d) exhausted.", self.max_calls)
+                return None
+            self.calls_made += 1
+            try:
+                r = self._post("/api/chat", {
+                    "model": self.model, "stream": False, "think": False, "format": schema or "json",
+                    "keep_alive": OLLAMA_KEEP_ALIVE,
+                    "options": {"num_ctx": OLLAMA_NUM_CTX, "temperature": 0.0 if attempt == 0 else 0.3, "seed": 1 + attempt,
+                                "num_predict": min(max_tokens, room)},
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}, 600)
+            except (OSError, ValueError) as exc:
+                log.warning("Ollama call failed (attempt %d): %s", attempt + 1, str(exc)[:200])
+                continue
+            if r.get("done_reason") == "length":
+                log.warning("Ollama answer was cut off (attempt %d).", attempt + 1)
+                continue
+            parsed = parse_json_object((r.get("message") or {}).get("content") or "")
+            if parsed is not None:
+                return parsed
+            log.warning("Ollama returned unparseable JSON (attempt %d).", attempt + 1)
+        return None
+
+
+# =============================================================================
+# For the reasoning agents (ER, Timeline ...): a cache, and checked reasons
+# =============================================================================
+
+class CachedLLM:
+    """Same question -> same answer, from disk: a rerun asks only what is new."""
+
+    def __init__(self, llm, cache_path: Path | None = None, max_calls: int = 200, agent: str | None = None):
+        self.llm, self.cache_path, self.max_calls = llm, cache_path, max_calls
+        self.agent = agent or getattr(llm, "label", "unlabelled")
+        if llm is not None and agent:
+            llm.label = agent
+        self.calls = self.cached = 0
+        self.cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path and cache_path.exists() else {}
+
+    @property
+    def available(self) -> bool:
+        return self.llm is not None and self.llm.available
+
+    def ask(self, system: str, user: str, schema: dict, max_tokens: int = 2500) -> dict | None:
+        key = hashlib.sha256(f"{getattr(self.llm, 'model', '')}\n{system}\n{user}".encode()).hexdigest()[:32]
+        if key in self.cache:
+            self.cached += 1
+            record_call(self.agent, getattr(self.llm, "model", None), system, user, self.cache[key], cached=True)
+            return self.cache[key]
+        if not self.available or self.calls >= self.max_calls:
+            return None
+        self.calls += 1
+        answer = self.llm.ask(system, user, max_tokens=max_tokens, schema=schema)
+        if not hasattr(self.llm, "_ask"):        # a client that does not record its own calls (a test's)
+            record_call(self.agent, getattr(self.llm, "model", None), system, user, answer)
+        if isinstance(answer, dict):
+            self.cache[key] = answer
+            if self.cache_path:
+                self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+                self.cache_path.write_text(json.dumps(self.cache, indent=1, ensure_ascii=False), encoding="utf-8")
+        return answer if isinstance(answer, dict) else None
+
+
+
+_CITED = re.compile(r"[A-Za-z]*\d+[A-Za-z0-9_]*")
+
+
+def check_reasons(reasons, allowed: set, known: set) -> tuple[list[str], list[str]]:
+    """(kept reasons, problems). A reason must cite at least one observation
+    id, and only ids in `allowed` (the observations the question was about);
+    `known` is every id in the case, so that numbers like "09:05" are not
+    taken for citations."""
+    kept, problems = [], []
+    for r in reasons if isinstance(reasons, list) else []:
+        cited = [t for t in _CITED.findall(str(r)) if t in known]
+        if not cited:
+            problems.append(f'"{str(r)[:60]}" cites no observation')
+        elif any(c not in allowed for c in cited):
+            problems.append(f'"{str(r)[:60]}" cites an observation it was not asked about')
+        else:
+            kept.append(str(r)[:300])
+    return kept, problems
+
+
+# =============================================================================
+# The reasoning trail: what every agent asked, was answered, and did with it
+# =============================================================================
+#
+# Two records per agent, kept in this process:
+#   calls  every LLM question and answer, in full (the audit copy)
+#   steps  every decision: what was asked (one line), the answer, and what code
+#          did with it - accepted, sent back, refused, changed (a vote or a
+#          review), decided by code, dropped, kept
+# Agents that run as their own process (FIR, text, audio, video) write theirs
+# to a file beside their output (save_trail); the pipeline collects them. The
+# report shows the steps that changed or tested something, counts the rest,
+# and keeps every call in the log.
+
+OUTCOMES = ("accepted", "sent_back", "refused", "changed", "decided_by_code", "dropped", "kept", "unresolved", "noted")
+_TRAIL_LOCK = threading.Lock()
+_STEPS: dict = {}
+_CALLS: dict = {}
+
+
+def record_call(agent: str, model, system: str, user: str, answer, cached: bool = False) -> None:
+    with _TRAIL_LOCK:
+        calls = _CALLS.setdefault(agent, [])
+        calls.append({"n": len(calls) + 1, "model": model, "system": system, "user": user, "answer": answer,
+                      "from_cache": cached, "ok": isinstance(answer, dict), "at": time.strftime("%Y-%m-%dT%H:%M:%S")})
+
+
+def note(agent: str, step: str, item: str, outcome: str, why: str = "", answer=None, cites=None) -> None:
+    """One decision. `item`: what it was about, in one line; `answer`: the
+    LLM's answer as kept (short); `why`: the reason code gives for what it did."""
+    if outcome not in OUTCOMES:
+        outcome = "noted"
+    with _TRAIL_LOCK:
+        steps = _STEPS.setdefault(agent, [])
+        calls = _CALLS.get(agent) or []
+        steps.append({"n": len(steps) + 1, "agent": agent, "step": step, "item": str(item)[:300], "outcome": outcome,
+                      "why": str(why or "")[:500], "answer": answer, "cites": list(cites or [])[:12],
+                      "call": calls[-1]["n"] if calls and outcome in ("accepted", "sent_back", "refused", "changed", "unresolved")
+                      else None})
+
+
+def take_trail(agent: str) -> dict:
+    """This agent's steps and calls, removed from the process's record."""
+    with _TRAIL_LOCK:
+        return {"agent": agent, "steps": _STEPS.pop(agent, []), "calls": _CALLS.pop(agent, [])}
+
+
+def save_trail(agent: str, path) -> Path | None:
+    """For an agent run as its own process: its trail, next to its output."""
+    trail = take_trail(agent)
+    if not trail["steps"] and not trail["calls"]:
+        return None
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(trail, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
+    return path

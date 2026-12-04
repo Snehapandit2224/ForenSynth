@@ -1,0 +1,3 @@
+2026-11-18 22:41:03 DLP_01 ALERT severity=high policy=SOURCE_CODE_AND_DESIGN mode=monitor action=ALLOWED user=amehta host=WS-RD-17 file=kestrel_gripper_v4.zip size=84MB dest=upload.filedrop.example channel=https
+2026-11-18 22:41:03 DLP_01 NOTE host=WS-RD-17 location=R&D server room, 3rd floor
+2026-11-18 22:44:57 DLP_01 INFO user=amehta host=WS-RD-17 session=logoff

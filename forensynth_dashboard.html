@@ -1,0 +1,1930 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>ForenSynth — Evidence Reconstruction</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+/* ── Palette ─────────────────────────────────────────── */
+:root {
+  --bone:       #E6E0D6;
+  --bone-dim:   #D4CFC6;
+  --merlot:     #4B1E23;
+  --merlot-dim: #3A1219;
+  --olive:      #6B6F4E;
+  --olive-dim:  #555840;
+  --midnight:   #1C2430;
+  --midnight-dim:#141B25;
+  --tobacco:    #8A5A2B;
+  --tobacco-dim:#6E4820;
+  --graphite:   #121212;
+  --graphite-2: #1A1A1A;
+  --graphite-3: #242424;
+  --text-primary: #E6E0D6;
+  --text-muted:   #8A8580;
+  --text-dim:     #5A5550;
+  --border:       rgba(230,224,214,0.08);
+  --border-strong:rgba(230,224,214,0.16);
+}
+
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;background:var(--graphite);color:var(--text-primary);font-family:'Inter',sans-serif;font-size:13px;overflow:hidden;}
+
+/* ── Layout ──────────────────────────────────────────── */
+.app{display:flex;height:100vh;}
+
+/* ── Sidebar ─────────────────────────────────────────── */
+.sidebar{
+  width:260px;flex-shrink:0;
+  background:var(--graphite-2);
+  border-right:1px solid var(--border);
+  display:flex;flex-direction:column;
+  overflow:hidden;
+}
+.sidebar-header{
+  padding:20px 16px 14px;
+  border-bottom:1px solid var(--border);
+}
+.brand{
+  font-family:'Cormorant Garamond',serif;
+  font-size:22px;font-weight:500;letter-spacing:0.02em;
+  color:var(--bone);
+  display:flex;align-items:baseline;gap:6px;
+}
+.brand-sub{
+  font-family:'Inter',sans-serif;
+  font-size:9px;font-weight:500;letter-spacing:0.14em;
+  text-transform:uppercase;color:var(--text-muted);
+}
+.sidebar-label{
+  font-size:9px;font-weight:600;letter-spacing:0.14em;
+  text-transform:uppercase;color:var(--text-dim);
+  padding:14px 16px 6px;
+}
+.sidebar-list{flex:1;overflow-y:auto;padding:0 8px 8px;}
+.sidebar-list::-webkit-scrollbar{width:3px;}
+.sidebar-list::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:2px;}
+
+.case-item{
+  border-radius:6px;
+  padding:10px 10px;
+  cursor:pointer;
+  margin-bottom:2px;
+  transition:background 0.15s;
+  position:relative;
+}
+.case-item:hover{background:var(--graphite-3);}
+.case-item.active{background:var(--midnight-dim);border-left:2px solid var(--tobacco);}
+.case-id{
+  font-family:'JetBrains Mono',monospace;
+  font-size:10px;color:var(--tobacco);margin-bottom:3px;
+}
+.case-meta{font-size:11px;color:var(--text-primary);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.case-badges{display:flex;gap:4px;align-items:center;margin-top:4px;}
+.badge{
+  font-size:8px;font-weight:600;letter-spacing:0.08em;
+  text-transform:uppercase;padding:2px 5px;border-radius:3px;
+}
+.badge-accept{background:rgba(107,111,78,0.25);color:var(--olive);}
+.badge-revise{background:rgba(138,90,43,0.25);color:var(--tobacco);}
+.badge-human{background:rgba(75,30,35,0.35);color:#C97B82;}
+.badge-loops{background:rgba(28,36,48,0.5);color:var(--text-muted);border:1px solid var(--border);}
+.score-pill{
+  margin-left:auto;
+  font-family:'JetBrains Mono',monospace;
+  font-size:9px;font-weight:500;
+  color:var(--bone-dim);
+}
+.sidebar-footer{
+  padding:12px 16px;
+  border-top:1px solid var(--border);
+}
+.new-case-btn{
+  width:100%;padding:9px;
+  background:var(--merlot);color:var(--bone);
+  border:none;border-radius:6px;
+  font-family:'Inter',sans-serif;font-size:12px;font-weight:500;
+  cursor:pointer;letter-spacing:0.03em;
+  transition:background 0.15s;
+}
+.new-case-btn:hover{background:#5C242A;}
+
+/* ── Main ────────────────────────────────────────────── */
+.main{flex:1;display:flex;flex-direction:column;overflow:hidden;}
+
+/* Top bar */
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 24px;height:52px;
+  border-bottom:1px solid var(--border);
+  background:var(--graphite-2);flex-shrink:0;
+}
+.topbar-title{
+  font-family:'Cormorant Garamond',serif;
+  font-size:15px;font-weight:400;letter-spacing:0.04em;
+  color:var(--bone);
+}
+.topbar-sub{font-size:11px;color:var(--text-muted);margin-left:10px;}
+.topbar-right{display:flex;align-items:center;gap:10px;}
+.status-dot{width:7px;height:7px;border-radius:50%;}
+.status-dot.ready{background:var(--olive);}
+.status-dot.running{background:var(--tobacco);animation:pulse 1s infinite;}
+.status-dot.error{background:var(--merlot);}
+@keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.4;}}
+.status-label{font-size:11px;color:var(--text-muted);}
+
+/* ── Content area ────────────────────────────────────── */
+.content{flex:1;overflow:auto;display:flex;flex-direction:column;}
+.content::-webkit-scrollbar{width:4px;}
+.content::-webkit-scrollbar-thumb{background:var(--border-strong);}
+
+/* ── Input Zone ──────────────────────────────────────── */
+.input-zone{
+  padding:24px 24px 0;
+  display:grid;grid-template-columns:repeat(3,1fr);gap:16px;
+}
+@media (max-width:1200px){.input-zone{grid-template-columns:1fr 1fr;}}
+.ev-group:empty{display:none;}
+.ev-group{margin-top:12px;}
+.ev-group-title{font-size:9px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);margin-bottom:6px;}
+.ev-file-row{display:flex;gap:8px;align-items:center;margin-bottom:6px;}
+.ev-file-row .audio-clip-name{flex:1;width:auto;}
+
+.drop-card{
+  border:1px solid var(--border-strong);
+  border-radius:10px;
+  background:var(--graphite-2);
+  padding:20px;
+  position:relative;
+  transition:border-color 0.2s,background 0.2s;
+  cursor:pointer;
+}
+.drop-card:hover,.drop-card.drag-over{
+  border-color:var(--tobacco);
+  background:rgba(138,90,43,0.05);
+}
+.drop-card.has-file{border-color:var(--olive);}
+.drop-label{
+  font-size:9px;font-weight:600;letter-spacing:0.14em;
+  text-transform:uppercase;color:var(--text-dim);
+  margin-bottom:10px;
+}
+.drop-icon{
+  font-size:28px;margin-bottom:8px;
+  filter:grayscale(0.5);
+}
+.drop-title{
+  font-family:'Cormorant Garamond',serif;
+  font-size:16px;font-weight:400;color:var(--bone);
+  margin-bottom:4px;
+}
+.drop-hint{font-size:11px;color:var(--text-muted);}
+.drop-filename{
+  font-family:'JetBrains Mono',monospace;
+  font-size:10px;color:var(--olive);
+  margin-top:8px;display:none;
+}
+.drop-card.has-file .drop-filename{display:block;}
+.drop-card.has-file .drop-hint{display:none;}
+input[type=file]{display:none;}
+.drop-folder-btn{
+  margin-top:10px;background:none;border:1px solid var(--border);border-radius:5px;
+  color:var(--text-muted);font-size:10px;padding:4px 8px;cursor:pointer;
+}
+.drop-folder-btn:hover{border-color:var(--tobacco);color:var(--bone);}
+
+/* ── Audio Evidence ──────────────────────────────────── */
+.audio-zone{display:none;}
+.audio-zone.visible{display:block;}
+.audio-zone .human-input-header{cursor:default;}
+.audio-zone .human-input-body{display:block;}
+.audio-clip-row{display:flex;gap:8px;align-items:center;margin-bottom:8px;}
+.audio-clip-name{
+  font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--olive);
+  width:180px;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.audio-clip-row .constraint-input{min-width:0;}
+.audio-clip-row .audio-clip-time{flex:0 0 200px;color-scheme:dark;}
+.audio-clip-row .audio-clip-source{flex:0 0 150px;}
+.audio-clip-remove{
+  background:none;border:1px solid var(--border);border-radius:5px;
+  color:var(--text-muted);font-size:11px;padding:5px 8px;cursor:pointer;
+}
+.audio-clip-remove:hover{border-color:var(--merlot);color:var(--bone);}
+.audio-clip-head{
+  display:flex;gap:8px;margin:12px 0 6px;
+  font-size:9px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);
+}
+
+/* ── Human Input ─────────────────────────────────────── */
+.human-input-zone{
+  margin:16px 24px 0;
+  border:1px solid var(--border);
+  border-radius:10px;
+  background:var(--graphite-2);
+  overflow:hidden;
+}
+.human-input-header{
+  display:flex;align-items:center;gap:8px;
+  padding:12px 16px;
+  border-bottom:1px solid var(--border);
+  cursor:pointer;
+  user-select:none;
+}
+.human-input-toggle{
+  width:18px;height:18px;border-radius:50%;
+  background:rgba(230,224,214,0.06);
+  display:flex;align-items:center;justify-content:center;
+  font-size:10px;transition:background 0.15s;
+}
+.human-input-header:hover .human-input-toggle{background:rgba(230,224,214,0.12);}
+.human-input-label{
+  font-size:11px;font-weight:500;color:var(--bone);
+}
+.human-input-sub{font-size:10px;color:var(--text-muted);margin-left:auto;}
+.human-input-body{padding:14px 16px;display:none;}
+.human-input-body.open{display:block;}
+.constraint-row{display:flex;gap:8px;margin-bottom:8px;align-items:flex-start;}
+.constraint-label{
+  font-size:9px;font-weight:600;letter-spacing:0.1em;
+  text-transform:uppercase;color:var(--text-dim);
+  width:100px;flex-shrink:0;padding-top:7px;
+}
+.constraint-input{
+  flex:1;background:var(--graphite-3);
+  border:1px solid var(--border);border-radius:5px;
+  padding:6px 10px;color:var(--bone);
+  font-family:'JetBrains Mono',monospace;font-size:11px;
+  outline:none;transition:border-color 0.15s;
+}
+.constraint-input:focus{border-color:var(--tobacco);}
+.constraint-input::placeholder{color:var(--text-dim);}
+.constraint-hint{font-size:10px;color:var(--text-dim);margin-top:4px;padding-left:108px;}
+.config-row{display:flex;gap:24px;margin-top:12px;}
+.config-item{display:flex;align-items:center;gap:8px;}
+.config-item label{font-size:11px;color:var(--text-muted);}
+.toggle-switch{
+  position:relative;width:32px;height:17px;
+}
+.toggle-switch input{opacity:0;width:0;height:0;}
+.toggle-slider{
+  position:absolute;inset:0;
+  background:var(--graphite-3);border:1px solid var(--border-strong);
+  border-radius:17px;cursor:pointer;transition:0.2s;
+}
+.toggle-slider:before{
+  content:'';position:absolute;
+  width:11px;height:11px;border-radius:50%;
+  background:var(--text-dim);
+  left:2px;top:2px;transition:0.2s;
+}
+.toggle-switch input:checked + .toggle-slider{background:var(--olive);border-color:var(--olive);}
+.toggle-switch input:checked + .toggle-slider:before{transform:translateX(15px);background:white;}
+
+/* ── Evidence Tape Divider (signature element) ────────── */
+.evidence-tape{
+  margin:20px 24px;height:22px;
+  background:repeating-linear-gradient(
+    -45deg,
+    rgba(138,90,43,0.18) 0px,
+    rgba(138,90,43,0.18) 10px,
+    rgba(138,90,43,0.06) 10px,
+    rgba(138,90,43,0.06) 20px
+  );
+  border-radius:3px;
+  border:1px solid rgba(138,90,43,0.25);
+  display:flex;align-items:center;justify-content:center;
+  position:relative;overflow:hidden;
+}
+.evidence-tape-label{
+  font-size:8px;font-weight:700;letter-spacing:0.22em;
+  text-transform:uppercase;color:var(--tobacco);
+  background:var(--graphite);padding:3px 12px;border-radius:2px;
+  position:relative;z-index:1;
+}
+
+/* ── Run Button ──────────────────────────────────────── */
+.run-section{
+  padding:0 24px;
+  display:flex;gap:10px;align-items:center;
+}
+.run-btn{
+  padding:11px 28px;
+  background:var(--merlot);color:var(--bone);
+  border:none;border-radius:7px;
+  font-family:'Inter',sans-serif;font-size:13px;font-weight:600;
+  letter-spacing:0.04em;cursor:pointer;
+  transition:background 0.15s,transform 0.1s;
+  display:flex;align-items:center;gap:8px;
+}
+.run-btn:hover{background:#5C242A;}
+.run-btn:active{transform:scale(0.98);}
+.run-btn:disabled{opacity:0.4;cursor:not-allowed;}
+.run-btn .spinner{
+  width:14px;height:14px;
+  border:2px solid rgba(230,224,214,0.3);
+  border-top-color:var(--bone);
+  border-radius:50%;
+  animation:spin 0.7s linear infinite;
+  display:none;
+}
+.run-btn.running .spinner{display:block;}
+.run-btn.running .run-icon{display:none;}
+@keyframes spin{to{transform:rotate(360deg);}}
+
+.clear-btn{
+  padding:11px 18px;
+  background:transparent;color:var(--text-muted);
+  border:1px solid var(--border-strong);border-radius:7px;
+  font-family:'Inter',sans-serif;font-size:12px;
+  cursor:pointer;transition:color 0.15s,border-color 0.15s;
+}
+.clear-btn:hover{color:var(--bone);border-color:var(--text-muted);}
+
+.progress-bar-wrap{
+  flex:1;height:4px;background:var(--graphite-3);
+  border-radius:2px;overflow:hidden;display:none;
+}
+.progress-bar-wrap.visible{display:block;}
+.progress-bar{
+  height:100%;width:0%;background:var(--tobacco);
+  border-radius:2px;transition:width 0.4s ease;
+}
+.progress-bar.indeterminate{
+  width:40%!important;transition:none;
+  animation:progress-indeterminate 1.1s ease-in-out infinite;
+}
+@keyframes progress-indeterminate{
+  0%{margin-left:-40%;}
+  100%{margin-left:100%;}
+}
+.progress-label{font-size:10px;color:var(--text-muted);}
+
+/* ── Output Section ──────────────────────────────────── */
+.output-section{
+  padding:20px 24px 24px;
+  display:none;flex-direction:column;gap:16px;
+}
+.output-section.visible{display:flex;}
+
+/* Output tab row */
+.output-tabs{
+  display:flex;gap:2px;
+  background:var(--graphite-2);
+  border:1px solid var(--border);
+  border-radius:8px;padding:3px;
+  width:fit-content;
+}
+.output-tab{
+  padding:6px 14px;border-radius:6px;
+  font-size:11px;font-weight:500;
+  color:var(--text-muted);cursor:pointer;
+  transition:background 0.15s,color 0.15s;
+  border:none;background:transparent;
+}
+.output-tab.active{
+  background:var(--midnight);color:var(--bone);
+}
+.output-tab:hover:not(.active){color:var(--bone-dim);}
+
+.tab-panel{display:none;}
+.tab-panel.active{display:block;}
+
+/* ── Summary Cards ───────────────────────────────────── */
+.summary-grid{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:12px;
+  margin-bottom:16px;
+}
+.summary-card{
+  background:var(--graphite-2);border:1px solid var(--border);
+  border-radius:8px;padding:14px 16px;
+}
+.summary-card-label{
+  font-size:9px;font-weight:600;letter-spacing:0.12em;
+  text-transform:uppercase;color:var(--text-dim);
+  margin-bottom:6px;
+}
+.summary-card-value{
+  font-family:'Cormorant Garamond',serif;
+  font-size:28px;font-weight:500;
+  line-height:1;
+}
+.summary-card-sub{font-size:10px;color:var(--text-muted);margin-top:4px;}
+.val-accept{color:var(--olive);}
+.val-revise{color:var(--tobacco);}
+.val-human{color:#C97B82;}
+.val-bone{color:var(--bone);}
+
+/* ── Timeline Panel ──────────────────────────────────── */
+.timeline-wrap{
+  background:var(--graphite-2);
+  border:1px solid var(--border);
+  border-radius:8px;overflow:hidden;
+}
+.panel-header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:12px 16px;border-bottom:1px solid var(--border);
+}
+.panel-title{
+  font-size:11px;font-weight:600;letter-spacing:0.1em;
+  text-transform:uppercase;color:var(--text-muted);
+}
+.panel-count{
+  font-family:'JetBrains Mono',monospace;
+  font-size:10px;color:var(--text-dim);
+}
+.timeline-events{padding:0;}
+
+.event-row{
+  display:flex;gap:0;
+  border-bottom:1px solid var(--border);
+  align-items:stretch;
+}
+.event-row:last-child{border-bottom:none;}
+.event-row:hover{background:rgba(230,224,214,0.02);}
+
+.event-time{
+  width:80px;flex-shrink:0;
+  padding:10px 12px;
+  font-family:'JetBrains Mono',monospace;
+  font-size:10px;color:var(--text-dim);
+  border-right:1px solid var(--border);
+  display:flex;align-items:center;
+}
+.event-entity{
+  width:110px;flex-shrink:0;
+  padding:10px 10px;
+  border-right:1px solid var(--border);
+  display:flex;flex-direction:column;justify-content:center;
+}
+.entity-alias{
+  font-family:'JetBrains Mono',monospace;
+  font-size:9px;color:var(--tobacco);
+}
+.entity-role{
+  font-size:9px;color:var(--text-dim);margin-top:1px;
+}
+.event-action{
+  flex:1;padding:10px 12px;
+  display:flex;align-items:center;gap:8px;
+}
+.action-tag{
+  font-size:9px;font-weight:600;letter-spacing:0.08em;
+  text-transform:uppercase;padding:2px 6px;border-radius:3px;
+}
+.action-tag.suspect{background:rgba(75,30,35,0.3);color:#C97B82;}
+.action-tag.witness{background:rgba(28,36,48,0.5);color:#7BA4C9;}
+.event-content{
+  font-size:11px;color:var(--bone-dim);
+}
+.event-conf{
+  width:54px;flex-shrink:0;
+  padding:10px 10px;
+  display:flex;align-items:center;justify-content:flex-end;
+}
+.conf-bar{
+  height:3px;border-radius:2px;
+  background:var(--graphite-3);width:36px;
+  position:relative;overflow:visible;
+}
+.conf-fill{height:100%;border-radius:2px;}
+.conf-label{
+  font-family:'JetBrains Mono',monospace;
+  font-size:9px;color:var(--text-dim);
+}
+.conflict-flag{
+  width:6px;height:6px;border-radius:50%;
+  background:var(--merlot);flex-shrink:0;
+}
+
+/* ── Critique Panel ──────────────────────────────────── */
+.critique-wrap{
+  display:grid;grid-template-columns:1fr 1fr;gap:12px;
+}
+.critique-card{
+  background:var(--graphite-2);border:1px solid var(--border);
+  border-radius:8px;overflow:hidden;
+}
+.issue-row{
+  padding:10px 14px;border-bottom:1px solid var(--border);
+  display:flex;gap:8px;align-items:flex-start;
+}
+.issue-row:last-child{border-bottom:none;}
+.severity-pill{
+  font-size:8px;font-weight:700;letter-spacing:0.1em;
+  text-transform:uppercase;padding:2px 6px;border-radius:3px;
+  flex-shrink:0;margin-top:1px;
+}
+.sev-blocking{background:rgba(75,30,35,0.4);color:#E88B90;}
+.sev-warning{background:rgba(138,90,43,0.35);color:#D4956A;}
+.sev-info{background:rgba(28,36,48,0.6);color:#7BA4C9;}
+.issue-check{
+  font-size:10px;font-weight:500;color:var(--bone-dim);
+  margin-bottom:2px;
+}
+.issue-detail{font-size:10px;color:var(--text-muted);line-height:1.5;}
+
+/* Score dial */
+.score-section{
+  display:flex;flex-direction:column;align-items:center;
+  padding:24px 16px;
+}
+.score-ring{
+  position:relative;width:100px;height:100px;
+}
+.score-ring svg{transform:rotate(-90deg);}
+.score-ring-bg{stroke:var(--graphite-3);fill:none;stroke-width:8;}
+.score-ring-fill{fill:none;stroke-width:8;stroke-linecap:round;transition:stroke-dashoffset 1s ease;}
+.score-number{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+}
+.score-big{
+  font-family:'Cormorant Garamond',serif;
+  font-size:28px;font-weight:500;color:var(--bone);
+  line-height:1;
+}
+.score-unit{font-size:10px;color:var(--text-dim);}
+.score-verdict{
+  margin-top:12px;font-size:11px;font-weight:500;letter-spacing:0.08em;
+  text-transform:uppercase;
+}
+.score-loops{font-size:10px;color:var(--text-muted);margin-top:4px;}
+
+/* ── Explainability Panel ────────────────────────────── */
+.explain-grid{
+  display:grid;grid-template-columns:1fr 1fr;gap:12px;
+}
+.explain-card{
+  background:var(--graphite-2);border:1px solid var(--border);
+  border-radius:8px;padding:16px;
+}
+.explain-title{
+  font-family:'Cormorant Garamond',serif;
+  font-size:15px;font-weight:400;color:var(--bone);
+  margin-bottom:12px;
+}
+.chain-row{
+  display:flex;align-items:center;gap:6px;
+  margin-bottom:6px;flex-wrap:wrap;
+}
+.chain-node{
+  padding:4px 10px;border-radius:4px;
+  font-size:10px;font-weight:500;
+}
+.chain-arrow{color:var(--text-dim);font-size:12px;}
+.causal-row{
+  display:flex;align-items:center;gap:8px;
+  padding:7px 0;border-bottom:1px solid var(--border);
+  font-size:11px;
+}
+.causal-row:last-child{border-bottom:none;}
+.causal-src{color:var(--tobacco);font-family:'JetBrains Mono',monospace;font-size:9px;}
+.causal-tgt{color:var(--olive);font-family:'JetBrains Mono',monospace;font-size:9px;}
+.causal-conf{
+  margin-left:auto;
+  font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--text-dim);
+}
+.causal-type{
+  font-size:8px;padding:1px 5px;border-radius:2px;
+  background:rgba(28,36,48,0.5);color:var(--text-muted);
+}
+.entity-cluster{
+  display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;
+}
+.alias-chip{
+  font-family:'JetBrains Mono',monospace;
+  font-size:9px;padding:3px 7px;border-radius:4px;
+  border:1px solid var(--border);color:var(--bone-dim);
+}
+.alias-chip.video{border-color:var(--midnight);color:#7BA4C9;}
+.alias-chip.audio{border-color:var(--olive-dim);color:var(--olive);}
+.alias-chip.text{border-color:var(--tobacco-dim);color:var(--tobacco);}
+.entity-label{
+  font-size:10px;font-weight:500;color:var(--bone);margin-bottom:4px;
+}
+.entity-conf-bar{
+  height:2px;background:var(--graphite-3);border-radius:1px;
+  margin-top:6px;margin-bottom:10px;
+}
+.entity-conf-fill{height:100%;border-radius:1px;background:var(--olive);}
+
+/* ── Post-Pipeline Outputs (video + PDF report) ────────── */
+.output-file-row{
+  display:flex;align-items:center;gap:12px;
+  padding:12px 0;border-bottom:1px solid var(--border);
+}
+.output-file-row:last-child{border-bottom:none;}
+.output-file-icon{font-size:20px;flex-shrink:0;filter:grayscale(0.3);}
+.output-file-info{flex:1;min-width:0;}
+.output-file-name{
+  font-size:11px;font-weight:500;color:var(--bone);margin-bottom:2px;
+}
+.output-file-path{
+  font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--text-dim);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.output-file-link{
+  flex-shrink:0;
+  font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;
+  color:var(--tobacco);text-decoration:none;
+  padding:5px 12px;border:1px solid var(--tobacco-dim);border-radius:5px;
+  transition:background 0.15s,color 0.15s;
+}
+.output-file-link:hover{background:rgba(138,90,43,0.15);}
+
+/* ── Iter Log ────────────────────────────────────────── */
+.iter-table{width:100%;border-collapse:collapse;}
+.iter-table th{
+  font-size:8px;font-weight:600;letter-spacing:0.12em;
+  text-transform:uppercase;color:var(--text-dim);
+  text-align:left;padding:6px 10px;
+  border-bottom:1px solid var(--border);
+}
+.iter-table td{
+  padding:8px 10px;border-bottom:1px solid var(--border);
+  font-size:10px;color:var(--text-muted);vertical-align:top;
+}
+.iter-table tr:last-child td{border-bottom:none;}
+.iter-table td:first-child{
+  font-family:'JetBrains Mono',monospace;
+  font-size:10px;color:var(--tobacco);
+}
+
+/* ── Showrunner Decision ─────────────────────────────── */
+.decision-card{
+  background:var(--graphite-2);border:1px solid var(--border);
+  border-radius:8px;padding:16px;
+}
+.decision-action{
+  display:flex;align-items:center;gap:10px;margin-bottom:12px;
+}
+.action-label{
+  font-size:9px;font-weight:600;letter-spacing:0.14em;
+  text-transform:uppercase;color:var(--text-dim);
+  margin-bottom:2px;
+}
+.action-value{
+  font-family:'Cormorant Garamond',serif;
+  font-size:20px;font-weight:500;
+}
+.reasoning-text{
+  font-size:11px;color:var(--text-muted);
+  line-height:1.7;padding:10px 12px;
+  background:var(--graphite-3);border-radius:5px;
+  border-left:2px solid var(--tobacco);
+}
+.output-case-badge{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:4px 10px;border-radius:5px;
+  font-size:10px;font-weight:600;letter-spacing:0.1em;
+  text-transform:uppercase;
+}
+.oc-clear{background:rgba(107,111,78,0.25);color:var(--olive);}
+.oc-partial{background:rgba(138,90,43,0.25);color:var(--tobacco);}
+.oc-ambiguous{background:rgba(75,30,35,0.3);color:#C97B82;}
+
+/* ── Empty state ─────────────────────────────────────── */
+.empty-state{
+  flex:1;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  padding:40px;color:var(--text-dim);
+  text-align:center;gap:10px;
+}
+.empty-icon{font-size:32px;filter:grayscale(1);opacity:0.5;}
+.empty-title{
+  font-family:'Cormorant Garamond',serif;
+  font-size:20px;font-weight:300;color:var(--text-muted);
+}
+.empty-sub{font-size:11px;line-height:1.7;max-width:300px;}
+
+/* ── Notification toast ──────────────────────────────── */
+.toast{
+  position:fixed;bottom:24px;right:24px;
+  background:var(--graphite-2);border:1px solid var(--border-strong);
+  border-radius:8px;padding:12px 16px;
+  font-size:12px;color:var(--bone);
+  box-shadow:0 8px 32px rgba(0,0,0,0.5);
+  transform:translateY(80px);opacity:0;
+  transition:transform 0.3s,opacity 0.3s;
+  z-index:100;max-width:320px;
+}
+.toast.show{transform:translateY(0);opacity:1;}
+.toast-label{font-size:9px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:var(--text-dim);margin-bottom:3px;}
+
+/* ── DB connection badge ─────────────────────────────── */
+.db-badge{
+  display:flex;align-items:center;gap:5px;
+  font-size:10px;color:var(--text-muted);
+  padding:4px 10px;border-radius:5px;
+  background:var(--graphite-3);border:1px solid var(--border);
+}
+.db-dot{width:5px;height:5px;border-radius:50%;background:var(--olive);}
+
+/* ── Scrollable output ───────────────────────────────── */
+.output-body{max-height:420px;overflow-y:auto;}
+.output-body::-webkit-scrollbar{width:3px;}
+.output-body::-webkit-scrollbar-thumb{background:var(--border-strong);}
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- ══ SIDEBAR ══════════════════════════════════════════ -->
+<aside class="sidebar">
+  <div class="sidebar-header">
+    <div class="brand">
+      ForenSynth
+    </div>
+    <div class="brand-sub" style="margin-top:4px;">Evidence Reconstruction System</div>
+  </div>
+
+  <div class="sidebar-label">Case History</div>
+  <div class="sidebar-list" id="caseList">
+    <!-- populated by JS -->
+  </div>
+
+  <div class="sidebar-footer">
+    <button class="new-case-btn" onclick="startNewCase()">+ New Case</button>
+  </div>
+</aside>
+
+<!-- ══ MAIN ═════════════════════════════════════════════ -->
+<div class="main">
+
+  <!-- Top bar -->
+  <div class="topbar">
+    <div style="display:flex;align-items:baseline;gap:0;">
+      <span class="topbar-title" id="topbarTitle">New Analysis</span>
+      <span class="topbar-sub" id="topbarSub"></span>
+    </div>
+    <div class="topbar-right">
+      <div class="db-badge">
+        <div class="db-dot"></div>
+        forensynth.db
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <div class="status-dot ready" id="statusDot"></div>
+        <span class="status-label" id="statusLabel">Ready</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scrollable content -->
+  <div class="content" id="mainContent">
+
+    <!-- ── Input section ── -->
+    <div id="inputSection">
+      <div class="input-zone">
+
+        <div class="drop-card" id="drop_obs"
+             onclick="document.getElementById('file_obs').click()"
+             ondragover="handleDragOver(event,'drop_obs')"
+             ondragleave="handleDragLeave('drop_obs')"
+             ondrop="handleEvidenceDrop(event,'obs')">
+          <div class="drop-label">Pipeline Input</div>
+          <div class="drop-icon">📋</div>
+          <div class="drop-title">Observations (obs_only)</div>
+          <div class="drop-hint">Drop <code style="font-size:10px;color:var(--tobacco);">_obs_only.json</code> or click to browse<br/>Ready-made observations, straight to ER</div>
+          <div class="drop-filename" id="name_obs">—</div>
+          <input type="file" id="file_obs" accept=".json" multiple onchange="addEvidence('obs', event.target.files); event.target.value='';"/>
+        </div>
+        <div class="drop-card" id="drop_text"
+             onclick="document.getElementById('file_text').click()"
+             ondragover="handleDragOver(event,'drop_text')"
+             ondragleave="handleDragLeave('drop_text')"
+             ondrop="handleEvidenceDrop(event,'text')">
+          <div class="drop-label">Raw Evidence</div>
+          <div class="drop-icon">📄</div>
+          <div class="drop-title">Text Documents</div>
+          <div class="drop-hint">Drop <code style="font-size:10px;color:var(--tobacco);">.txt .md .eml .json</code> or folders, or click to browse<br/>Statements, chats, emails → Text Agent</div>
+          <div class="drop-filename" id="name_text">—</div>
+          <button type="button" class="drop-folder-btn" title="Pick a folder of text evidence (subfolders included)"
+                  onclick="event.stopPropagation(); document.getElementById('dir_text').click()">📁 Add folder</button>
+          <input type="file" id="file_text" accept=".txt,.md,.eml,.json" multiple onchange="addEvidence('text', event.target.files); event.target.value='';"/>
+          <input type="file" id="dir_text" webkitdirectory multiple onchange="addEvidence('text', event.target.files); event.target.value='';"/>
+        </div>
+        <div class="drop-card" id="drop_audio"
+             onclick="document.getElementById('file_audio').click()"
+             ondragover="handleDragOver(event,'drop_audio')"
+             ondragleave="handleDragLeave('drop_audio')"
+             ondrop="handleEvidenceDrop(event,'audio')">
+          <div class="drop-label">Raw Evidence</div>
+          <div class="drop-icon">🎙</div>
+          <div class="drop-title">Audio Recordings</div>
+          <div class="drop-hint">Drop <code style="font-size:10px;color:var(--tobacco);">.wav .mp3 .m4a .flac .ogg</code> + manifests, or clip folders<br/>Transcribed + speakers → Audio Agent</div>
+          <div class="drop-filename" id="name_audio">—</div>
+          <button type="button" class="drop-folder-btn" title="Pick a clip folder, or a parent folder holding several"
+                  onclick="event.stopPropagation(); document.getElementById('dir_audio').click()">📁 Add folder</button>
+          <input type="file" id="file_audio" accept=".wav,.mp3,.m4a,.flac,.ogg,.json,audio/*" multiple onchange="addAudio(pickedFiles(event.target.files)); event.target.value='';"/>
+          <input type="file" id="dir_audio" webkitdirectory multiple onchange="addAudio(pickedFiles(event.target.files)); event.target.value='';"/>
+        </div>
+        <div class="drop-card" id="drop_video"
+             onclick="document.getElementById('file_video').click()"
+             ondragover="handleDragOver(event,'drop_video')"
+             ondragleave="handleDragLeave('drop_video')"
+             ondrop="handleEvidenceDrop(event,'video')">
+          <div class="drop-label">Raw Evidence</div>
+          <div class="drop-icon">🎞</div>
+          <div class="drop-title">Video Clips</div>
+          <div class="drop-hint">Drop <code style="font-size:10px;color:var(--tobacco);">.mp4 .mov .webm .mkv</code> or folders, or click to browse<br/>CCTV clips → Video Agent (unverified)</div>
+          <div class="drop-filename" id="name_video">—</div>
+          <button type="button" class="drop-folder-btn" title="Pick a folder of video clips (subfolders included)"
+                  onclick="event.stopPropagation(); document.getElementById('dir_video').click()">📁 Add folder</button>
+          <input type="file" id="file_video" accept=".mp4,.mov,.webm,.mkv,video/*" multiple onchange="addEvidence('video', event.target.files); event.target.value='';"/>
+          <input type="file" id="dir_video" webkitdirectory multiple onchange="addEvidence('video', event.target.files); event.target.value='';"/>
+        </div>
+
+        <div class="drop-card" id="drop_fir"
+             onclick="document.getElementById('file_fir').click()"
+             ondragover="handleDragOver(event,'drop_fir')"
+             ondragleave="handleDragLeave('drop_fir')"
+             ondrop="handleEvidenceDrop(event,'fir')">
+          <div class="drop-label">Raw Evidence</div>
+          <div class="drop-icon">📋</div>
+          <div class="drop-title">FIR</div>
+          <div class="drop-hint">Drop the FIR <code style="font-size:10px;color:var(--tobacco);">.txt</code> or its folder<br/>Anchors the case: time window, place, people → FIR Agent</div>
+          <div class="drop-filename" id="name_fir">—</div>
+          <button type="button" class="drop-folder-btn" title="Pick the folder holding the FIR (an FIR_*.txt inside is used)"
+                  onclick="event.stopPropagation(); document.getElementById('dir_fir').click()">📁 Add folder</button>
+          <input type="file" id="file_fir" accept=".txt" onchange="addEvidence('fir', event.target.files); event.target.value='';"/>
+          <input type="file" id="dir_fir" webkitdirectory multiple onchange="addEvidence('fir', event.target.files); event.target.value='';"/>
+        </div>
+
+      </div>
+
+      <!-- Evidence details (shown once any evidence is added) -->
+      <div class="human-input-zone audio-zone" id="evidenceZone">
+        <div class="human-input-header">
+          <span class="human-input-label">Case Evidence</span>
+          <span class="human-input-sub">Everything below is analysed together as one case</span>
+        </div>
+        <div class="human-input-body">
+          <div class="constraint-row">
+            <div class="constraint-label">Case ID</div>
+            <div style="flex:1;">
+              <input class="constraint-input" id="caseIdInput" style="width:100%;" placeholder="CASE_001"/>
+            </div>
+          </div>
+          <div class="constraint-hint">A single obs_only file on its own keeps its own case ID (so ground-truth evaluation still applies).</div>
+
+          <div class="constraint-row">
+            <div class="constraint-label">Ground truth</div>
+            <div style="flex:1;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <input type="file" id="file_gt" accept=".json" style="display:none"
+                     onchange="setGroundTruth(event.target.files); event.target.value='';"/>
+              <button type="button" class="drop-folder-btn" style="margin:0;"
+                      onclick="document.getElementById('file_gt').click()">Choose file</button>
+              <span id="name_gt" style="font-size:11px;color:var(--text-dim);">Optional</span>
+              <button type="button" class="audio-clip-remove" id="clear_gt" title="Remove" style="display:none;"
+                      onclick="setGroundTruth([])">✕</button>
+            </div>
+          </div>
+          <div class="constraint-hint">The case's ground-truth file (e.g. CASE_ATM_001.json). If given, the run is scored against it - see the Evaluation tab.</div>
+
+          <div id="evList_fir" class="ev-group"></div>
+          <div id="evList_obs" class="ev-group"></div>
+          <div id="evList_text" class="ev-group"></div>
+
+          <div id="evGroup_audio" class="ev-group">
+            <div class="audio-clip-head">
+              <div style="width:180px;flex-shrink:0;">Recording</div>
+              <div style="flex:0 0 200px;">Recording start time</div>
+              <div style="flex:1;">Location</div>
+              <div style="flex:0 0 150px;">Source</div>
+            </div>
+            <div id="audioClipList"></div>
+            <div class="constraint-hint" style="padding-left:0;">Audio alone cannot tell when or where it was recorded. A clip's <code>*_Manifest.json</code> (dropped with it, or in its folder) fills these in; check them before running. Speakers are labelled per recording; ER links the same person across recordings by voice.</div>
+          </div>
+
+          <div id="evList_video" class="ev-group"></div>
+          <div id="videoToggleRow" class="config-row" style="display:none;">
+            <div class="config-item">
+              <label for="analyseVideo">Analyse video (unverified agent)</label>
+              <label class="toggle-switch">
+                <input type="checkbox" id="analyseVideo"/>
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+            <span class="constraint-hint" style="padding-left:0;margin:0;">Off: clips are stored with the case but not analysed. On: needs the video agent's Gemini key.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Human Input Panel -->
+      <div class="human-input-zone">
+        <div class="human-input-header" onclick="toggleHumanInput()">
+          <div class="human-input-toggle" id="hiToggle">▸</div>
+          <span class="human-input-label">Run Settings</span>
+          <span class="human-input-sub">LLM and run options</span>
+        </div>
+        <div class="human-input-body" id="humanInputBody">
+          <div class="constraint-row" style="margin-top:10px;">
+            <div class="constraint-label">Notes</div>
+            <div style="flex:1;">
+              <input class="constraint-input" id="humanNotes" placeholder="Free-form investigator notes attached to this run…"/>
+            </div>
+          </div>
+
+          <div class="config-row">
+            <div class="config-item">
+              <label for="llmToggle">LLM Enabled</label>
+              <label class="toggle-switch">
+                <input type="checkbox" id="llmToggle"/>
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+            <div class="config-item">
+              <label for="noLlmToggle">Heuristic Only</label>
+              <label class="toggle-switch">
+                <input type="checkbox" id="noLlmToggle" checked/>
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+            <div class="config-item">
+              <label>Max Loops</label>
+              <select id="maxLoops" style="background:var(--graphite-3);border:1px solid var(--border);color:var(--bone);border-radius:4px;padding:3px 6px;font-size:11px;outline:none;">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3" selected>3</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Evidence tape divider -->
+      <div class="evidence-tape">
+        <div class="evidence-tape-label">Pipeline Execution Boundary</div>
+      </div>
+
+      <!-- Run controls -->
+      <div class="run-section">
+        <button class="run-btn" id="runBtn" onclick="runPipeline()">
+          <span class="run-icon">▶</span>
+          <div class="spinner"></div>
+          Run Pipeline
+        </button>
+        <button class="clear-btn" onclick="clearAll()">Clear</button>
+        <div class="progress-bar-wrap" id="progressWrap">
+          <div class="progress-bar" id="progressBar"></div>
+        </div>
+        <span class="progress-label" id="progressLabel"></span>
+      </div>
+
+      <!-- Empty state when no output yet -->
+      <div class="empty-state" id="emptyState">
+        <div class="empty-icon">🔍</div>
+        <div class="empty-title">No reconstruction yet</div>
+        <div class="empty-sub">Add an obs_only file and/or raw evidence (text documents, audio recordings, video clips) above, configure any investigator overrides, then run the pipeline.</div>
+      </div>
+    </div>
+
+    <!-- ── Output section ── -->
+    <div class="output-section" id="outputSection">
+
+      <!-- Summary cards -->
+      <div class="summary-grid" id="summaryGrid"></div>
+
+      <!-- Tab bar -->
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div class="output-tabs">
+          <button class="output-tab active" onclick="switchTab('timeline',this)">Timeline</button>
+          <button class="output-tab" onclick="switchTab('critique',this)">Critique</button>
+          <button class="output-tab" onclick="switchTab('explainability',this)">Explainability</button>
+          <button class="output-tab" onclick="switchTab('showrunner',this)">Showrunner</button>
+          <button class="output-tab" onclick="switchTab('iterlog',this)">Iter Log</button>
+          <button class="output-tab" onclick="switchTab('outputs',this)">Outputs</button>
+          <button class="output-tab" onclick="switchTab('evaluation',this)">Evaluation</button>
+        </div>
+        <div id="outputCaseBadge" style="margin-left:auto;"></div>
+      </div>
+
+      <!-- Timeline tab -->
+      <div class="tab-panel active" id="tab-timeline">
+        <div class="timeline-wrap">
+          <div class="panel-header">
+            <span class="panel-title">Event Timeline</span>
+            <span class="panel-count" id="tlCount"></span>
+          </div>
+          <div class="output-body" id="timelineBody"></div>
+        </div>
+      </div>
+
+      <!-- Critique tab -->
+      <div class="tab-panel" id="tab-critique">
+        <div class="critique-wrap">
+          <div class="critique-card">
+            <div class="panel-header">
+              <span class="panel-title">Structural Issues</span>
+              <span class="panel-count" id="issueCount"></span>
+            </div>
+            <div class="output-body" id="issueBody"></div>
+          </div>
+          <div class="critique-card">
+            <div class="panel-header">
+              <span class="panel-title">Quality Score</span>
+            </div>
+            <div class="score-section" id="scoreSection"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Explainability tab -->
+      <div class="tab-panel" id="tab-explainability">
+        <div class="explain-grid" id="explainGrid"></div>
+      </div>
+
+      <!-- Showrunner tab -->
+      <div class="tab-panel" id="tab-showrunner">
+        <div id="showrunnerBody"></div>
+      </div>
+
+      <!-- Iter log tab -->
+      <div class="tab-panel" id="tab-iterlog">
+        <div class="timeline-wrap">
+          <div class="panel-header">
+            <span class="panel-title">Iteration Audit Log</span>
+          </div>
+          <div id="iterLogBody"></div>
+        </div>
+      </div>
+
+      <!-- Evaluation tab (scores against the ground truth, when one was given) -->
+      <div class="tab-panel" id="tab-evaluation">
+        <div class="explain-grid" id="evaluationBody"></div>
+      </div>
+
+      <!-- Outputs tab (post-pipeline video + report) -->
+      <div class="tab-panel" id="tab-outputs">
+        <div class="explain-grid" id="postOutputsGrid"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast">
+  <div class="toast-label" id="toastLabel"></div>
+  <div id="toastMsg"></div>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+let currentResult = null;
+let cases = [];
+// Evidence for the case being built. audio entries carry the start time and
+// location the Audio Agent needs; the rest are plain File objects.
+const evidence = { fir: [], obs: [], text: [], audio: [], video: [] };
+const EV_RULES = {
+  obs:   { re: /\.json$/i,                  exts: '.json',                     label: 'Observations (obs_only)', noun: 'obs file' },
+  text:  { re: /\.(txt|md|eml|json)$/i,      exts: '.txt .md .eml .json',       label: 'Text documents',          noun: 'document' },
+  audio: { re: /\.(wav|mp3|m4a|flac|ogg)$/i, exts: '.wav .mp3 .m4a .flac .ogg', label: 'Audio recordings',        noun: 'recording' },
+  video: { re: /\.(mp4|mov|webm|mkv)$/i,     exts: '.mp4 .mov .webm .mkv',      label: 'Video clips',             noun: 'clip' },
+  fir:   { re: /\.txt$/i,                    exts: '.txt',                      label: 'FIR',                     noun: 'FIR' },
+
+};
+// An FIR picked up with a case's text folder goes to the FIR card, not the Text Agent.
+const FIR_NAME = /^fir[_ .-]/i;
+
+// ── Mock DB — persists across page interactions in sessionStorage ──────────
+function loadCases() {
+  try { cases = JSON.parse(sessionStorage.getItem('forensynth_cases') || '[]'); }
+  catch { cases = []; }
+  renderSidebar();
+}
+function saveCases() {
+  sessionStorage.setItem('forensynth_cases', JSON.stringify(cases));
+}
+
+// ── Evidence drop / pick ───────────────────────────────────────────────────
+function handleDragOver(e, cardId) {
+  e.preventDefault();
+  document.getElementById(cardId).classList.add('drag-over');
+}
+function handleDragLeave(cardId) {
+  document.getElementById(cardId).classList.remove('drag-over');
+}
+function handleEvidenceDrop(e, kind) {
+  e.preventDefault();
+  document.getElementById('drop_' + kind).classList.remove('drag-over');
+  // entries must be taken now - dataTransfer is emptied once this handler returns
+  const entries = Array.from(e.dataTransfer.items || [])
+    .map(it => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+  if (kind === 'audio') {
+    if (entries.length) droppedFiles(entries).then(addAudio);
+    else addAudio(pickedFiles(e.dataTransfer.files));
+    return;
+  }
+  // text / video: folders are walked, then only matching files are kept
+  if (kind !== 'obs' && entries.some(en => en.isDirectory)) {
+    droppedFiles(entries).then(items => addEvidence(kind, items.map(it => it.file)));
+    return;
+  }
+  addEvidence(kind, e.dataTransfer.files);
+}
+
+// ── Audio: clips + their manifests, loose or in folders ────────────────────
+// Each item is {file, dir}: dir is the folder the file came from ('' when
+// picked loose), so a manifest is matched to the audio file beside it.
+function dirOf(path) { const i = path.lastIndexOf('/'); return i < 0 ? '' : path.slice(0, i); }
+function pickedFiles(fileList) {
+  return Array.from(fileList || []).map(f => ({ file: f, dir: dirOf(f.webkitRelativePath || '') }));
+}
+async function droppedFiles(entries) {
+  const out = [];
+  async function walk(entry) {
+    if (entry.isFile) {
+      const file = await new Promise((res, rej) => entry.file(res, rej));
+      out.push({ file, dir: dirOf(entry.fullPath.replace(/^\//, '')) });
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      // readEntries returns results in batches until it returns an empty one
+      for (;;) {
+        const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+        if (!batch.length) break;
+        for (const child of batch) await walk(child);
+      }
+    }
+  }
+  for (const entry of entries) await walk(entry);
+  return out;
+}
+
+// datetime-local holds YYYY-MM-DDTHH:MM:SS, no zone - the agent treats times as naive too
+function manifestTime(value) {
+  const m = String(value || '').trim().match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2})?/);
+  return m ? `${m[1]}T${m[2]}${m[3] || ':00'}` : '';
+}
+
+// Manifest entries not yet matched to an uploaded clip (the clip may be added later)
+let pendingManifestEntries = [];
+
+async function addAudio(items) {
+  const audioRe = EV_RULES.audio.re;
+  const audioItems = items.filter(it => audioRe.test(it.file.name));
+  const jsonItems = items.filter(it => /\.json$/i.test(it.file.name));
+  if (!audioItems.length && !jsonItems.length) {
+    showToast('Unsupported File', `Audio recordings must be ${EV_RULES.audio.exts} (plus .json manifests).`, true);
+    return;
+  }
+  const problems = [];
+  let added = 0;
+  for (const it of audioItems) {
+    if (evidence.audio.some(c => c.file.name === it.file.name)) {
+      // uploads are stored flat per case, so two clips cannot share a name
+      problems.push(`${it.file.name} is already added - rename one of them`);
+      continue;
+    }
+    evidence.audio.push({ file: it.file, dir: it.dir, start: '', location: '', source: '' });
+    added++;
+  }
+
+  const batchEntries = [];
+  for (const it of jsonItems) {
+    let entries;
+    try { entries = JSON.parse((await it.file.text()).replace(/^﻿/, '')); }
+    catch { problems.push(`${it.file.name} is not valid JSON`); continue; }
+    if (!Array.isArray(entries)) entries = [entries];
+    entries.forEach((e, i) => {
+      const where = `${it.file.name}[${i}]`;
+      if (!e || typeof e !== 'object' || !String(e.path || '').trim()) { problems.push(`${where}: no "path"`); return; }
+      batchEntries.push({ entry: e, dir: it.dir, where });
+    });
+  }
+
+  // apply this batch's entries, then any earlier ones still waiting for their clip
+  let filled = 0;
+  const stillPending = [];
+  for (const m of [...batchEntries, ...pendingManifestEntries]) {
+    const name = String(m.entry.path).split(/[\\/]/).pop();
+    const same = evidence.audio.filter(c => c.file.name === name);
+    const clip = same.find(c => c.dir === m.dir) || same[0];
+    if (!clip) { stillPending.push(m); continue; }
+    const start = manifestTime(m.entry.start_time);
+    if (m.entry.start_time && !start) problems.push(`${m.where}: start_time "${m.entry.start_time}" is not ISO 8601`);
+    if (start) clip.start = start;
+    if (m.entry.location) clip.location = String(m.entry.location);
+    if (m.entry.source) clip.source = String(m.entry.source);
+    filled++;
+  }
+  for (const m of batchEntries) {
+    if (stillPending.includes(m)) problems.push(`${m.where}: no recording named ${String(m.entry.path).split(/[\\/]/).pop()}`);
+  }
+  pendingManifestEntries = stillPending;
+
+  if (!added && !filled && !problems.length) return;
+  const idInput = document.getElementById('caseIdInput');
+  if (evidence.audio.length && !idInput.value.trim()) idInput.value = defaultCaseId();
+  renderEvidencePanel();
+  if (problems.length) {
+    showToast('Check Audio Evidence', problems.slice(0, 3).join('; ') + (problems.length > 3 ? ` (+${problems.length - 3} more)` : ''), true);
+  } else {
+    const unfilled = evidence.audio.filter(c => !c.start || !c.location.trim()).length;
+    showToast('Evidence Added', `${added} recording(s) added, ${filled} filled from manifests` +
+              (unfilled ? ` — set start time and location for ${unfilled}.` : '.'));
+  }
+}
+
+function defaultCaseId() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `CASE_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
+}
+
+function evName(kind, item) { return kind === 'audio' ? item.file.name : item.name; }
+
+async function addEvidence(kind, fileList) {
+  const rule = EV_RULES[kind];
+  // audio manifests are not text evidence - skip them when a whole case folder is picked
+  let picked = Array.from(fileList || []).filter(f => rule.re.test(f.name) &&
+                                                     !(kind === 'text' && /manifest/i.test(f.name)));
+  if (kind === 'text') {
+    const firs = picked.filter(f => FIR_NAME.test(f.name) && /\.txt$/i.test(f.name));
+    if (firs.length) {
+      picked = picked.filter(f => !firs.includes(f));
+      await addEvidence('fir', firs);
+      if (!picked.length) return;
+    }
+  }
+  if (kind === 'fir') {
+    // one FIR per case: from a folder, the FIR_*.txt; else the (last) .txt given
+    const named = picked.filter(f => FIR_NAME.test(f.name));
+    picked = (named.length ? named : picked).slice(-1);
+    evidence.fir = [];
+  }
+  if (!picked.length) {
+    showToast('Unsupported File', `${rule.label} must be ${rule.exts}.`, true);
+    return;
+  }
+  const idInput = document.getElementById('caseIdInput');
+  let added = 0;
+  for (const f of picked) {
+    if (evidence[kind].some(x => evName(kind, x) === f.name)) continue;
+    if (kind === 'obs') {
+      // check it really is an obs_only file, and adopt its case ID
+      try {
+        const data = JSON.parse(await f.text());
+        if (!Array.isArray(data.observations)) throw new Error('no observations');
+        if (data.case_id && !idInput.value.trim()) idInput.value = data.case_id;
+      } catch {
+        showToast('Not an obs_only file', `${f.name} has no "observations" list.`, true);
+        continue;
+      }
+    }
+    evidence[kind].push(kind === 'audio' ? { file: f, start: '', location: '' } : f);
+    added++;
+  }
+  if (!added) return;
+  if (!idInput.value.trim()) idInput.value = defaultCaseId();
+  renderEvidencePanel();
+  const extra = kind === 'audio' ? ' — set start time and location.' :
+                kind === 'video' ? ' — stored; analysed only if video analysis is on.' :
+                kind === 'fir' ? ' — the case is anchored on it.' : '.';
+  showToast('Evidence Added', `${added} ${rule.noun}(s) added${extra}`);
+}
+
+function removeEvidence(kind, idx) {
+  evidence[kind].splice(idx, 1);
+  renderEvidencePanel();
+}
+
+function fileRow(name, onRemove) {
+  const row = document.createElement('div');
+  row.className = 'ev-file-row';
+  const n = document.createElement('div');
+  n.className = 'audio-clip-name';
+  n.textContent = name; n.title = name;
+  const rm = document.createElement('button');
+  rm.className = 'audio-clip-remove'; rm.textContent = '✕'; rm.title = 'Remove';
+  rm.onclick = onRemove;
+  row.append(n, rm);
+  return row;
+}
+
+function renderEvidencePanel() {
+  const total = Object.values(evidence).reduce((n, l) => n + l.length, 0);
+  document.getElementById('evidenceZone').classList.toggle('visible', total > 0);
+  for (const kind of Object.keys(EV_RULES)) {
+    const n = evidence[kind].length;
+    document.getElementById('drop_' + kind).classList.toggle('has-file', n > 0);
+    document.getElementById('name_' + kind).textContent = n ? `${n} ${EV_RULES[kind].noun}${n > 1 ? 's' : ''}` : '—';
+  }
+  // plain file lists: obs, text, video
+  for (const kind of ['fir', 'obs', 'text', 'video']) {
+    const box = document.getElementById('evList_' + kind);
+    box.textContent = '';
+    if (!evidence[kind].length) continue;
+    const t = document.createElement('div');
+    t.className = 'ev-group-title'; t.textContent = EV_RULES[kind].label;
+    box.appendChild(t);
+    evidence[kind].forEach((f, i) => box.appendChild(fileRow(f.name, () => removeEvidence(kind, i))));
+  }
+  document.getElementById('videoToggleRow').style.display =
+    evidence.video.length ? '' : 'none';
+  // audio rows need a start time and a location each
+  document.getElementById('evGroup_audio').style.display = evidence.audio.length ? '' : 'none';
+  const list = document.getElementById('audioClipList');
+  list.textContent = '';
+  evidence.audio.forEach((clip, idx) => {
+    const row = document.createElement('div');
+    row.className = 'audio-clip-row';
+    const name = document.createElement('div');
+    name.className = 'audio-clip-name';
+    name.textContent = clip.file.name; name.title = clip.file.name;
+    const time = document.createElement('input');
+    time.type = 'datetime-local'; time.step = '1';
+    time.className = 'constraint-input audio-clip-time';
+    time.value = clip.start;
+    time.oninput = () => { clip.start = time.value; };
+    const loc = document.createElement('input');
+    loc.className = 'constraint-input';
+    loc.placeholder = 'e.g. near ATM location, mobile network';
+    loc.value = clip.location;
+    loc.oninput = () => { clip.location = loc.value; };
+    const src = document.createElement('input');
+    src.className = 'constraint-input audio-clip-source';
+    src.placeholder = 'e.g. witness_statement';
+    src.value = clip.source;
+    src.oninput = () => { clip.source = src.value; };
+    const rm = document.createElement('button');
+    rm.className = 'audio-clip-remove'; rm.textContent = '✕'; rm.title = 'Remove recording';
+    rm.onclick = () => removeEvidence('audio', idx);
+    row.append(name, time, loc, src, rm);
+    list.appendChild(row);
+  });
+}
+
+// Returns an error message, or '' when the evidence is ready to run.
+function validateEvidence() {
+  const caseId = document.getElementById('caseIdInput').value.trim();
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(caseId)) return "Case ID may only contain letters, digits, '_' and '-'.";
+  const incomplete = evidence.audio.find(c => !c.start || !c.location.trim());
+  if (incomplete) return `Set the start time and location for ${incomplete.file.name}.`;
+  const analysable = evidence.fir.length || evidence.obs.length || evidence.text.length || evidence.audio.length ||
+                     (evidence.video.length && document.getElementById('analyseVideo').checked);
+  if (!analysable) return 'Video alone is only analysed when "Analyse video" is on: add other evidence, or enable it.';
+  return '';
+}
+
+async function uploadEvidence(caseId) {
+  const jobs = [];
+  for (const kind of Object.keys(EV_RULES)) {
+    for (const item of evidence[kind]) jobs.push([kind, kind === 'audio' ? item.file : item]);
+  }
+  if (groundTruthFile) jobs.push(['ground_truth', groundTruthFile]);
+  for (let i = 0; i < jobs.length; i++) {
+    const [kind, f] = jobs[i];
+    setProgress(100, `Uploading evidence ${i + 1} of ${jobs.length}: ${f.name}`);
+    const up = await fetch(`/api/upload?case_id=${encodeURIComponent(caseId)}&kind=${kind}&filename=${encodeURIComponent(f.name)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: f,
+    });
+    if (!up.ok) {
+      const err = await up.json().catch(() => ({}));
+      throw new Error(err.detail || `Upload of ${f.name} failed.`);
+    }
+  }
+}
+
+// ── Human input toggle ─────────────────────────────────────────────────────
+function toggleHumanInput() {
+  const body = document.getElementById('humanInputBody');
+  const toggle = document.getElementById('hiToggle');
+  body.classList.toggle('open');
+  toggle.textContent = body.classList.contains('open') ? '▾' : '▸';
+}
+
+// ── Tab switching ──────────────────────────────────────────────────────────
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.output-tab').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  btn.classList.add('active');
+}
+
+// ── Status helpers ─────────────────────────────────────────────────────────
+function setStatus(state, label) {
+  const dot = document.getElementById('statusDot');
+  dot.className = 'status-dot ' + state;
+  document.getElementById('statusLabel').textContent = label;
+}
+
+function setProgress(pct, label) {
+  document.getElementById('progressWrap').classList.add('visible');
+  document.getElementById('progressBar').style.width = pct + '%';
+  document.getElementById('progressLabel').textContent = label;
+}
+
+// ── Toast ──────────────────────────────────────────────────────────────────
+function showToast(label, msg, isErr) {
+  const t = document.getElementById('toast');
+  document.getElementById('toastLabel').textContent = label;
+  document.getElementById('toastMsg').textContent = msg;
+  t.style.borderColor = isErr ? 'rgba(75,30,35,0.6)' : 'var(--border-strong)';
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3500);
+}
+
+// ── Run pipeline (real backend — pipeline/api.py) ───────────────────────────
+
+function parseConstraintPairs(raw) {
+  // Investigator types e.g. ["Speaker_D","Speaker_Q"], ["Person_50","Person_97"]
+  // — one or more pairs, not itself wrapped in an enclosing array — so wrap
+  // it in one before parsing, unless they already wrapped it themselves.
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  const candidate = trimmed.startsWith('[[') ? trimmed : `[${trimmed}]`;
+  try {
+    const parsed = JSON.parse(candidate);
+    return Array.isArray(parsed) ? parsed : 'PARSE_ERROR';
+  } catch {
+    return 'PARSE_ERROR';
+  }
+}
+
+async function runPipeline() {
+  const total = Object.values(evidence).reduce((n, l) => n + l.length, 0);
+  if (!total) {
+    showToast('Missing Input', 'Add an obs_only file, text documents, audio recordings or video clips to run.', true);
+    return;
+  }
+  const evErr = validateEvidence();
+  if (evErr) { showToast('Evidence Incomplete', evErr, true); return; }
+
+  const btn = document.getElementById('runBtn');
+  btn.classList.add('running');
+  btn.disabled = true;
+  document.getElementById('emptyState').style.display = 'none';
+  setStatus('running', 'Running…');
+  document.getElementById('progressBar').classList.add('indeterminate');
+
+  const noLlm = document.getElementById('noLlmToggle').checked || !document.getElementById('llmToggle').checked;
+  const caseId = document.getElementById('caseIdInput').value.trim();
+  const analyseVideo = document.getElementById('analyseVideo').checked;
+
+  try {
+    await uploadEvidence(caseId);
+    const agents = [evidence.fir.length && 'FIR Agent', evidence.text.length && 'Text Agent',
+                    evidence.audio.length && 'Audio Agent',
+                    evidence.video.length && analyseVideo && 'Video Agent'
+                   ].filter(Boolean);
+    setProgress(100, (agents.length ? `${agents.join(' + ')} extracting evidence, then ` : 'Running ')
+                     + 'ER → Timeline → Critique → Showrunner (audio can take a few minutes)…');
+
+    const resp = await fetch('/api/run-case', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        case_id: caseId,
+        obs_files: evidence.obs.map(f => f.name),
+        text_files: evidence.text.map(f => f.name),
+        audio: evidence.audio.map(c => ({ filename: c.file.name, start_time: c.start, location: c.location.trim(),
+                                          source: c.source.trim() || null })),
+        video_files: evidence.video.map(f => f.name),
+        analyse_video: analyseVideo,
+        fir_file: evidence.fir.length ? evidence.fir[evidence.fir.length - 1].name : null,
+        ground_truth_file: groundTruthFile ? groundTruthFile.name : null,
+        no_llm: noLlm,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      throw new Error(data.error ? `${data.error}\n${(data.stderr||'').slice(-500)}` : (data.detail || 'Pipeline run failed.'));
+    }
+
+    currentResult = data;
+    document.getElementById('topbarTitle').textContent = data.case_id;
+    renderOutput(currentResult);
+    saveToHistory(currentResult);
+    renderSidebar();
+    setStatus('ready', 'Complete');
+    const warn = (data.warnings || []).join(' ');
+    showToast(warn ? 'Pipeline Complete — note' : 'Pipeline Complete',
+              currentResult.case_id + ' — ' + currentResult.verdict + (warn ? ' · ' + warn : ''), false);
+  } catch (err) {
+    setStatus('ready', 'Error');
+    showToast('Pipeline Failed', String(err.message || err).slice(0, 300), true);
+  } finally {
+    document.getElementById('progressBar').classList.remove('indeterminate');
+    btn.classList.remove('running');
+    btn.disabled = false;
+  }
+}
+
+// ── Render output ──────────────────────────────────────────────────────────
+function renderOutput(r) {
+  document.getElementById('outputSection').classList.add('visible');
+  document.getElementById('emptyState').style.display = 'none';
+  renderSummary(r);
+  renderTimeline(r);
+  renderCritique(r);
+  renderExplainability(r);
+  renderShowrunner(r);
+  renderIterLog(r);
+  renderPostOutputs(r);
+  renderEvaluation(r);
+  renderOutputCaseBadge(r);
+}
+
+function renderSummary(r) {
+  const verdictClass = r.verdict==='ACCEPT'?'val-accept':((r.action==='human_review'||r.action==='finish')?'val-human':'val-revise');
+  const actionLabel  = {finish:'Finished',no_action:'Accepted',re_run_er:'Re-run ER',re_run_timeline:'Re-run TL',re_run_roles:'Re-run Roles',human_review:'Open questions'}[r.action]||r.action;
+  document.getElementById('summaryGrid').innerHTML = `
+    <div class="summary-card">
+      <div class="summary-card-label">Events</div>
+      <div class="summary-card-value val-bone">${r.timeline_events.length}</div>
+      <div class="summary-card-sub">${r.causal_links.length} causal links</div>
+    </div>
+    <div class="summary-card">
+      <div class="summary-card-label">Critique Score</div>
+      <div class="summary-card-value ${verdictClass}">${(r.score*100).toFixed(0)}<span style="font-size:14px">%</span></div>
+      <div class="summary-card-sub">${r.issues.length} issue(s) detected</div>
+    </div>
+    <div class="summary-card">
+      <div class="summary-card-label">Decision</div>
+      <div class="summary-card-value ${verdictClass}" style="font-size:18px;padding-top:4px;">${actionLabel}</div>
+      <div class="summary-card-sub">${r.loops} loop(s) · ${r.llm_used?'LLM enabled':'Heuristic only'}</div>
+    </div>
+    <div class="summary-card">
+      <div class="summary-card-label">Entities Found</div>
+      <div class="summary-card-value val-bone">${r.er_entities.length}</div>
+      <div class="summary-card-sub">${r.er_entities.filter(e=>e.role==='suspect').length} suspect · ${r.er_entities.filter(e=>e.role==='witness').length} witness</div>
+    </div>`;
+}
+
+function renderTimeline(r) {
+  document.getElementById('tlCount').textContent = r.timeline_events.length + ' events · ' + r.causal_links.length + ' causal links';
+  document.getElementById('timelineBody').innerHTML = r.timeline_events.map(ev => {
+    const ts = (ev.timestamp||'').replace('T',' ').substring(11,19)||'—';
+    const conf = ev.confidence || 0;
+    const confColor = conf>=0.85?'var(--olive)':conf>=0.70?'var(--tobacco)':'var(--merlot)';
+    const tags = (ev.action_tags||[]).map(t=>`<span class="action-tag ${ev.role}">${t}</span>`).join(' ');
+    const conflict = ev.conflict_flag ? '<div class="conflict-flag" title="Conflict flagged"></div>' : '';
+    return `
+    <div class="event-row">
+      <div class="event-time">${ts}</div>
+      <div class="event-entity">
+        <div class="entity-alias">${ev.primary_alias||ev.entity_id}</div>
+        <div class="entity-role">${ev.role}</div>
+      </div>
+      <div class="event-action">
+        ${conflict}${tags}
+        <div class="event-content">${(ev.content||'').substring(0,60)}${(ev.content||'').length>60?'…':''}</div>
+      </div>
+      <div class="event-conf">
+        <div style="text-align:right;">
+          <div class="conf-label">${(conf*100).toFixed(0)}%</div>
+          <div class="conf-bar" style="margin-top:3px;">
+            <div class="conf-fill" style="width:${conf*100}%;background:${confColor};"></div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderCritique(r) {
+  document.getElementById('issueCount').textContent = r.issues.length + ' issue(s)';
+  document.getElementById('issueBody').innerHTML = r.issues.length ? r.issues.map(issue => {
+    const sevClass = {blocking:'sev-blocking',warning:'sev-warning',info:'sev-info'}[issue.severity]||'sev-info';
+    return `
+    <div class="issue-row">
+      <span class="severity-pill ${sevClass}">${issue.severity}</span>
+      <div>
+        <div class="issue-check">${issue.check.replace(/_/g,' ')}</div>
+        <div class="issue-detail">${issue.detail}</div>
+        ${issue.showrunner_action?`<div style="margin-top:4px;font-size:9px;color:var(--tobacco);font-weight:600;letter-spacing:0.08em;text-transform:uppercase;">→ ${issue.showrunner_action}</div>`:''}
+      </div>
+    </div>`;
+  }).join('') : '<div style="padding:20px;text-align:center;color:var(--text-dim);font-size:12px;">No issues detected — timeline accepted.</div>';
+
+  // Score ring
+  const score = r.score;
+  const pct = score * 100;
+  const circum = 2 * Math.PI * 40;
+  const offset = circum * (1 - score);
+  const col = score>=0.85?'var(--olive)':score>=0.6?'var(--tobacco)':'#C97B82';
+  const verdictLabel = r.verdict==='ACCEPT'?'ACCEPTED':'REVISION';
+  const verdClass = r.verdict==='ACCEPT'?'val-accept':'val-revise';
+  document.getElementById('scoreSection').innerHTML = `
+    <div class="score-ring">
+      <svg width="100" height="100" viewBox="0 0 100 100">
+        <circle class="score-ring-bg" cx="50" cy="50" r="40"/>
+        <circle class="score-ring-fill" cx="50" cy="50" r="40"
+          stroke="${col}"
+          stroke-dasharray="${circum}"
+          stroke-dashoffset="${offset}"/>
+      </svg>
+      <div class="score-number">
+        <div class="score-big">${pct.toFixed(0)}</div>
+        <div class="score-unit">/ 100</div>
+      </div>
+    </div>
+    <div class="score-verdict ${verdClass}">${verdictLabel}</div>
+    <div class="score-loops">${r.loops} pipeline loop(s)</div>
+    <div style="margin-top:12px;font-size:10px;color:var(--text-dim);text-align:center;line-height:1.7;max-width:200px;">
+      Score = 1.0 − 0.30×blocking − 0.10×warning − 0.02×info
+    </div>`;
+}
+
+function renderExplainability(r) {
+  // Causal chain
+  const chainColors = {'APPROACH':'var(--olive)','ENTER':'var(--olive)','TAMPER':'var(--merlot)','WITHDRAW':'var(--merlot)','EXIT':'var(--midnight)','FLEE':'#4A4070','OBSERVE':'var(--midnight)','REPORT':'var(--midnight)','ACTION':'var(--graphite-3)'};
+  const allTags = [...new Set(r.timeline_events.flatMap(e=>e.action_tags||[]))];
+  const chainHtml = allTags.map((t,i) => {
+    const col = chainColors[t]||'var(--graphite-3)';
+    return `<span class="chain-node" style="background:${col}33;color:${col};border:1px solid ${col}66;">${t}</span>${i<allTags.length-1?'<span class="chain-arrow">→</span>':''}`;
+  }).join('');
+
+  // Entity clusters
+  const entityHtml = r.er_entities.map(e => {
+    const chipColor = e.role==='suspect'?'merlot':'midnight';
+    return `
+    <div style="margin-bottom:12px;">
+      <div class="entity-label">${e.entity_id} <span style="font-size:9px;color:var(--text-dim);font-weight:400;">(${e.role})</span></div>
+      <div class="entity-cluster">
+        ${(e.aliases||[e.primary_alias]).map(a=>`<span class="alias-chip">${a}</span>`).join('')}
+      </div>
+      <div class="entity-conf-bar">
+        <div class="entity-conf-fill" style="width:${(e.confidence_score*100).toFixed(0)}%;background:${e.role==='suspect'?'var(--merlot)':'var(--midnight)'};"></div>
+      </div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--text-dim);">conf ${(e.confidence_score*100).toFixed(0)}%</div>
+    </div>`;
+  }).join('');
+
+  // Causal links detail
+  const causalHtml = r.causal_links.slice(0,8).map(c=>`
+    <div class="causal-row">
+      <span class="causal-src">${c.source.replace('EVT_','').substring(0,14)}</span>
+      <span style="color:var(--text-dim);font-size:12px;">→</span>
+      <span class="causal-tgt">${c.target.replace('EVT_','').substring(0,14)}</span>
+      <span class="causal-type">${c.label.startsWith('local LLM:')?'LLM':'RULE'}</span>
+      <span class="causal-conf">${(c.confidence*100).toFixed(0)}%</span>
+    </div>`).join('');
+
+  document.getElementById('explainGrid').innerHTML = `
+    <div class="explain-card">
+      <div class="explain-title">Causal Action Chain</div>
+      <div class="chain-row" style="margin-bottom:16px;">${chainHtml||'<span style="color:var(--text-dim);font-size:11px;">No action chain detected</span>'}</div>
+      <div style="font-size:9px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:var(--text-dim);margin-bottom:8px;">Causal Links (${r.causal_links.length})</div>
+      ${causalHtml||'<div style="font-size:11px;color:var(--text-dim);">No causal links established.</div>'}
+    </div>
+    <div class="explain-card">
+      <div class="explain-title">Entity Resolution</div>
+      ${entityHtml||'<div style="font-size:11px;color:var(--text-dim);">No entities resolved.</div>'}
+    </div>`;
+}
+
+function renderShowrunner(r) {
+  const actionColor = {no_action:'val-accept',re_run_er:'val-revise',re_run_timeline:'val-revise',human_review:'val-human'}[r.action]||'val-bone';
+  const ocClass = {CLEAR_WINNER:'oc-clear',PARTIAL:'oc-partial',AMBIGUOUS:'oc-ambiguous'}[r.output_case]||'oc-partial';
+  document.getElementById('showrunnerBody').innerHTML = `
+    <div class="decision-card">
+      <div class="decision-action">
+        <div>
+          <div class="action-label">Final Action</div>
+          <div class="action-value ${actionColor}">${r.action.replace(/_/g,' ')}</div>
+        </div>
+        <div style="margin-left:24px;">
+          <div class="action-label">Output Classification</div>
+          <div class="output-case-badge ${ocClass}" style="margin-top:4px;">${r.output_case.replace(/_/g,' ')}</div>
+        </div>
+      </div>
+      <div class="reasoning-text">${r.reasoning}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:14px;">
+        <div style="text-align:center;">
+          <div class="action-label">Loops</div>
+          <div style="font-family:'Cormorant Garamond',serif;font-size:22px;color:var(--bone);">${r.loops}</div>
+        </div>
+        <div style="text-align:center;">
+          <div class="action-label">Score</div>
+          <div style="font-family:'Cormorant Garamond',serif;font-size:22px;color:var(--bone);">${(r.score*100).toFixed(0)}%</div>
+        </div>
+        <div style="text-align:center;">
+          <div class="action-label">LLM</div>
+          <div style="font-family:'Cormorant Garamond',serif;font-size:22px;color:var(--bone);">${r.llm_used?'On':'Off'}</div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderIterLog(r) {
+  document.getElementById('iterLogBody').innerHTML = `
+    <table class="iter-table">
+      <thead>
+        <tr>
+          <th>Pass</th><th>Timeline</th><th>Critique</th><th>Gaps</th><th>Resolvable</th><th>Recommendation</th><th>Score</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${r.iter_log.map(row=>`
+        <tr>
+          <td>${row.iteration}</td>
+          <td>${row.timeline_version}</td>
+          <td>${row.critique_version}</td>
+          <td>${row.gaps_detected}</td>
+          <td>${row.resolvable_gaps}</td>
+          <td>${row.recommended_action}</td>
+          <td style="font-family:'JetBrains Mono',monospace;color:${row.overall_score>=0.85?'var(--olive)':row.overall_score>=0.6?'var(--tobacco)':'#C97B82'};">${(row.overall_score*100).toFixed(0)}%</td>
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+// ── Ground truth (optional): the run is scored against it ─────────────────
+let groundTruthFile = null;
+async function setGroundTruth(fileList) {
+  const f = Array.from(fileList || [])[0] || null;
+  if (f) {
+    try {
+      const data = JSON.parse(await f.text());
+      if (!data.ground_truth || !Array.isArray(data.observations)) throw new Error('not ground truth');
+    } catch {
+      showToast('Not a ground-truth file', `${f.name} needs "ground_truth" and "observations".`, true);
+      return;
+    }
+  }
+  groundTruthFile = f;
+  document.getElementById('name_gt').textContent = f ? f.name : 'Optional';
+  document.getElementById('clear_gt').style.display = f ? '' : 'none';
+}
+
+function renderEvaluation(r) {
+  const body = document.getElementById('evaluationBody');
+  const esc = v => String(v ?? '—').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  if (r.evaluation_error) {
+    body.innerHTML = `<div class="explain-card"><div class="explain-title">Evaluation</div>
+      <div style="color:var(--text-dim);font-size:12px;">${esc(r.evaluation_error)}</div></div>`;
+    return;
+  }
+  const ev = r.evaluation;
+  if (!ev) {
+    body.innerHTML = `<div class="explain-card"><div class="explain-title">Evaluation</div>
+      <div style="color:var(--text-dim);font-size:12px;line-height:1.6;">No ground truth was given for this run.
+      Add the case's ground-truth file (e.g. CASE_ATM_001.json) under Case Evidence before running to score it here.</div></div>`;
+    return;
+  }
+  const fmt = v => (typeof v === 'number' && !Number.isInteger(v)) ? v.toFixed(3) : esc(v);
+  const rows = ev.scores.map(s => `<tr><td style="padding:6px 10px;border-bottom:1px solid rgba(128,128,128,.2);">${esc(s.metric)}</td>
+      <td style="padding:6px 10px;border-bottom:1px solid rgba(128,128,128,.2);text-align:right;font-variant-numeric:tabular-nums;">${fmt(s.value)}</td></tr>`).join('');
+  const list = (label, items) => items && items.length ? `<div style="margin-top:6px;"><b>${label}:</b> ${items.map(esc).join(', ')}</div>` : '';
+  const merges = (ev.wrong_merges || []).map(m => m.join(' + '));
+  const findings = (ev.findings || []).map(f => `<li style="margin:4px 0;"><code>${esc(f.check)}</code> ${esc(f.detail)}</li>`).join('');
+  const untracedFir = (ev.untraced || []).filter(u => u.fir).length;
+  const untracedOther = (ev.untraced || []).length - untracedFir;
+  body.innerHTML = `
+    <div class="explain-card">
+      <div class="explain-title">Scores against the ground truth</div>
+      <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;">${rows}</table></div>
+      <div style="margin-top:10px;font-size:11px;color:var(--text-dim);line-height:1.6;">
+        ${list('Missed events', ev.missed)}${list('Half credit (merged into another event)', ev.half_credit)}
+        ${list('Unobservable (no evidence of them)', ev.unobservable)}${list('ER wrong merges', merges)}
+        <div style="margin-top:6px;">${(ev.traced || []).length} observations traced to the ground truth;
+        ${untracedFir} from the FIR (no ground-truth observation)${untracedOther ? `, ${untracedOther} other untraced` : ''}.
+        Scored on ${esc(ev.timeline_file)} and ${esc(ev.er_file)}.</div>
+      </div>
+    </div>
+    <div class="explain-card">
+      <div class="explain-title">Critique findings (${(ev.findings || []).length})</div>
+      <ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.5;">${findings || '<li>None</li>'}</ul>
+    </div>`;
+}
+
+function renderPostOutputs(r) {
+  // Produced by the pipeline's last steps (reconstruction_builder.py and
+  // report_builder.py) during the /api/run-case call that just completed.
+  // Served by pipeline/api.py's static mount at /output.
+  const reconName = `${r.case_id}_reconstruction.html`;
+  const reconPath = `output/reports/${reconName}`;
+  const reportName = `${r.case_id}_report.pdf`;
+  const htmlName   = `${r.case_id}_report.html`;
+  const reportPath = `output/reports/${reportName}`;
+  const htmlPath   = `output/reports/${htmlName}`;
+  document.getElementById('postOutputsGrid').innerHTML = `
+    <div class="explain-card">
+      <div class="explain-title">Interactive Reconstruction</div>
+      <div class="output-file-row">
+        <div class="output-file-icon">🧭</div>
+        <div class="output-file-info">
+          <div class="output-file-name">${reconName}</div>
+          <div class="output-file-path">${reconPath}</div>
+        </div>
+        <a class="output-file-link" href="${reconPath}" target="_blank" rel="noopener">Open</a>
+      </div>
+      <div style="margin-top:10px;font-size:10px;color:var(--text-dim);line-height:1.6;">
+        Step through every observation of the final timeline in order, with the real video clips and recordings (they play only when you press Play), the text, a narration and the provenance of each.
+      </div>
+    </div>
+    <div class="explain-card">
+      <div class="explain-title">Report</div>
+      <div class="output-file-row">
+        <div class="output-file-icon">📄</div>
+        <div class="output-file-info">
+          <div class="output-file-name">${reportName}</div>
+          <div class="output-file-path">${reportPath}</div>
+        </div>
+        <a class="output-file-link" href="${reportPath}" target="_blank" rel="noopener">Open PDF</a>
+      </div>
+      <div class="output-file-row">
+        <div class="output-file-icon">🌐</div>
+        <div class="output-file-info">
+          <div class="output-file-name">${htmlName}</div>
+          <div class="output-file-path">${htmlPath}</div>
+        </div>
+        <a class="output-file-link" href="${htmlPath}" target="_blank" rel="noopener">Open HTML</a>
+      </div>
+      <div style="margin-top:10px;font-size:10px;color:var(--text-dim);line-height:1.6;">
+        The PDF is the fixed record. The HTML has the same report with clickable evidence, search, and every AI question and answer in the reasoning trail.
+      </div>
+    </div>`;
+}
+
+function renderOutputCaseBadge(r) {
+  const cls = {CLEAR_WINNER:'oc-clear',PARTIAL:'oc-partial',AMBIGUOUS:'oc-ambiguous'}[r.output_case]||'oc-partial';
+  document.getElementById('outputCaseBadge').innerHTML = `<span class="output-case-badge ${cls}">${r.output_case.replace(/_/g,' ')}</span>`;
+}
+
+// ── Sidebar ────────────────────────────────────────────────────────────────
+function saveToHistory(r) {
+  const existing = cases.findIndex(c=>c.case_id===r.case_id);
+  const entry = {
+    case_id:r.case_id, template:r.template,
+    score:r.score, verdict:r.verdict, action:r.action,
+    loops:r.loops, timestamp:r.timestamp,
+    fir:r.fir, output_case:r.output_case,
+    result:r,
+  };
+  if (existing >= 0) cases[existing] = entry;
+  else cases.unshift(entry);
+  saveCases();
+}
+
+function renderSidebar() {
+  const list = document.getElementById('caseList');
+  if (!cases.length) {
+    list.innerHTML = '<div style="padding:10px 10px;font-size:10px;color:var(--text-dim);">No cases yet. Run a pipeline to begin.</div>';
+    return;
+  }
+  list.innerHTML = cases.map(c=>{
+    const verdClass = c.action==='no_action'?'badge-accept':((c.action==='human_review'||c.action==='finish')?'badge-human':'badge-revise');
+    const verdLabel = {finish:'Finished',no_action:'Accepted',re_run_er:'Re-run ER',re_run_timeline:'Re-run TL',re_run_roles:'Re-run Roles',human_review:'Open questions'}[c.action]||c.action;
+    const active = currentResult && currentResult.case_id === c.case_id ? 'active' : '';
+    return `
+    <div class="case-item ${active}" onclick="loadCase('${c.case_id}')">
+      <div class="case-id">${c.case_id}</div>
+      <div class="case-meta">${c.fir?.location||c.template||'—'}</div>
+      <div class="case-badges">
+        <span class="badge ${verdClass}">${verdLabel}</span>
+        <span class="badge badge-loops">${c.loops}×</span>
+        <span class="score-pill">${(c.score*100).toFixed(0)}%</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function loadCase(caseId) {
+  const entry = cases.find(c=>c.case_id===caseId);
+  if (!entry) return;
+  currentResult = entry.result;
+  document.getElementById('topbarTitle').textContent = entry.case_id;
+  document.getElementById('topbarSub').textContent = ' — ' + (entry.template||'');
+  document.getElementById('outputSection').classList.add('visible');
+  document.getElementById('emptyState').style.display = 'none';
+  renderOutput(entry.result);
+  renderSidebar();
+}
+
+function startNewCase() {
+  clearAll();
+  document.getElementById('topbarTitle').textContent = 'New Analysis';
+  document.getElementById('topbarSub').textContent = '';
+}
+
+function clearAll() {
+  currentResult = null;
+  for (const kind of Object.keys(evidence)) evidence[kind] = [];
+  pendingManifestEntries = [];
+  document.getElementById('caseIdInput').value = '';
+  document.getElementById('analyseVideo').checked = false;
+  renderEvidencePanel();
+  for (const kind of Object.keys(EV_RULES)) document.getElementById('drop_' + kind).classList.remove('drag-over');
+  document.getElementById('outputSection').classList.remove('visible');
+  document.getElementById('emptyState').style.display = '';
+  document.getElementById('progressWrap').classList.remove('visible');
+  document.getElementById('progressBar').style.width = '0%';
+  document.getElementById('progressLabel').textContent = '';
+  setStatus('ready','Ready');
+  renderSidebar();
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────
+loadCases();
+</script>
+</body>
+</html>

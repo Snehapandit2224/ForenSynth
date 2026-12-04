@@ -1,0 +1,144 @@
+# Running ForenSynth
+
+Part 1 is done **once**. Part 2 is what you do **for each case**. Part 3 is what happens while it runs, and how hard
+each step works your laptop.
+
+Use the project's own Python for everything: `.venv\Scripts\python.exe` (or activate the venv first).
+
+---
+
+## Part 1 — one-time setup
+
+### 1. The Critique's model
+
+The Critique uses a different model family from the agents, so that it does not share their blind spots.
+
+```
+ollama pull llama3.1:8b
+```
+
+(about 4.9 GB). Until it is pulled, the Critique uses Qwen and says so in its output.
+
+### 2. GPU support for audio (Whisper and speaker separation)
+
+The installed PyTorch is a **CPU-only build** (`2.13.0+cpu`), so Whisper and speaker separation would run on the CPU —
+slow, and hard on the CPU fans. An RTX 50-series GPU needs a PyTorch build for **CUDA 12.8 or newer**. Pick the command on
+https://pytorch.org/get-started/locally/ (Windows, pip, CUDA 12.8+) and install **torch and torchaudio together** so their
+versions match, e.g.:
+
+```
+.venv\Scripts\python.exe -m pip install --force-reinstall torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+```
+
+Skip this if your cases have no audio.
+
+### 3. Video (only if your cases have video)
+
+The video agent needs **all three**:
+
+- `ffmpeg` and `ffprobe` **on PATH**: `winget install Gyan.FFmpeg`, then open a new terminal
+- `.venv\Scripts\python.exe -m pip install google-genai`
+- `GEMINI_API_KEY=...` in `.env`
+
+Optional: Tesseract (`winget install UB-Mannheim.TesseractOCR`) lets the agent read burned-in clocks itself.
+
+### 4. Ollama settings (keep one model at a time)
+
+Set these as Windows user environment variables, then quit and restart the Ollama app:
+
+| Variable | Value | Why |
+|---|---|---|
+| `OLLAMA_MAX_LOADED_MODELS` | `1` | never two models in the 8 GB of GPU memory |
+| `OLLAMA_NUM_PARALLEL` | `1` | one question at a time: less memory, less heat |
+
+The code already unloads one model before loading another, and frees the GPU at the end of a run; these make Ollama do
+the same.
+
+### 5. Optional settings in `.env`
+
+All have defaults; add a line only to change one.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `OLLAMA_MODEL` | `qwen3.5:9b` | the agents' local model |
+| `CRITIQUE_MODEL` | `llama3.1:8b` | the Critique's model |
+| `OLLAMA_NUM_CTX` | `8192` | how much text a question may hold; `4096` uses less GPU memory but cuts long questions |
+| `OLLAMA_KEEP_ALIVE` | `30m` | how long a model stays loaded between questions |
+| `GPU_MAX_TEMP` | `83` | **before every local model question, if the GPU is this hot (deg C) ...** |
+| `GPU_RESUME_TEMP` | `72` | **... the run pauses until it has cooled to this** |
+| `GPU_MAX_WAIT_SEC` | `900` | the longest one pause lasts |
+
+### 6. Check
+
+```
+.venv\Scripts\python.exe check_setup.py
+```
+
+It only reads: packages, keys (never their values), which models are downloaded, ffmpeg, GPU memory and temperature,
+disk. Fix every `MISSING`. When everything is in place, once:
+
+```
+.venv\Scripts\python.exe check_setup.py --test-models
+```
+
+asks Groq, Qwen and Llama one short question each and unloads them again (the GPU works for a few seconds).
+
+---
+
+## Part 2 — for each case
+
+1. **Put the case in one folder**, e.g. `evidence\CASE_X\`: the files, and a `case_manifest.json` describing how each
+   was collected (the format is in the evidence spec; an example is `cases_design\CASE_CORP_301\evidence\`).
+   Keep any answer key **outside** that folder.
+2. **Fingerprint and check it:**
+   ```
+   .venv\Scripts\python.exe agents\field_agents\evidence_manifest.py --fingerprint evidence\CASE_X\case_manifest.json
+   .venv\Scripts\python.exe check_setup.py --case evidence\CASE_X\case_manifest.json
+   ```
+3. **Run it** (plugged in, on a hard surface or a cooling pad):
+   ```
+   .venv\Scripts\python.exe pipeline\run_case.py --case CASE_X --manifest evidence\CASE_X\case_manifest.json --enable-video
+   ```
+   Leave out `--enable-video` if the case has no video or video is not set up. `--skip-video` skips the interactive
+   reconstruction; `--skip-report` the report.
+   Or use the dashboard (`forensynth_dashboard.html` with `pipeline\api.py` running) and choose the manifest there.
+4. **Open the results** in `output\reports\`:
+   - `CASE_X_reconstruction.html` — step through the final timeline with the real evidence
+   - `CASE_X_report.pdf` / `CASE_X_report.html` — the report (the HTML has every AI question and answer)
+   - `CASE_X_reasoning_log.jsonl` — the full audit log
+   Everything is also in `forensynth.db`.
+
+A rerun of the same case reuses every AI answer it already has (each agent's cache in `output\`), so it is quick.
+
+---
+
+## Part 3 — what runs, where, and how hard it works the laptop
+
+| Step | Model | Runs on | Load |
+|---|---|---|---|
+| FIR agent | Groq (`gpt-oss-20b`) | **the cloud** | light: waits on the network |
+| Case Brief | Qwen | **your GPU** | short burst; Qwen is freed afterwards |
+| Text agent | Groq | the cloud | light |
+| Audio agent | Whisper + speaker separation, then Groq | **GPU** (CPU without step 2) | the heaviest local step for long recordings |
+| Video agent | Gemini + ffmpeg | the cloud + **CPU** (frames) | moderate |
+| ER, Timeline, Roles | Qwen | **GPU**, kept loaded across the three | the longest GPU work: roughly 5–20 s per question, so tens of minutes for a large case (a first guess: no real run yet) |
+| Critique | Llama (Qwen if not pulled) | **GPU**; Qwen is unloaded first | ~30–40 questions |
+| Showrunner | none | CPU | nothing |
+| Rerun rounds (at most 3) | as above, cached answers reused | | only the questions that changed |
+| Reconstruction | ffmpeg (viewing copies) + optional Qwen wording | **CPU** for converting clips | a burst per clip |
+| Report | Qwen, 2–4 questions | GPU | short |
+| End | — | | **every model is unloaded**: the GPU is freed |
+
+**Is it safe?** Yes. A laptop GPU running at 70–85 deg C under load is normal, and it slows itself down before any harm.
+On top of that, the pipeline **pauses before a local model question while the GPU is at 83 deg C or more**, until it is
+back to 72 deg C. To watch it while a case runs, in a second terminal:
+
+```
+nvidia-smi -l 5
+```
+
+**To stop a run:** `Ctrl+C` in its terminal, then `ollama stop qwen3.5:9b` (and `ollama stop llama3.1:8b`) to free the
+GPU at once. `ollama ps` shows what is loaded.
+
+**If it is slow or hot:** set `OLLAMA_NUM_CTX=4096` and/or `GPU_MAX_TEMP=78` in `.env`; use the OMEN Gaming Hub's
+cooling mode; keep the vents clear.
