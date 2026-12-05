@@ -71,12 +71,15 @@ class ScriptedLLM:
     """Answers each prompt as scripted; story answers are per sentence."""
     available, model = True, "scripted"
 
-    def __init__(self, record=RECORD, when=WHEN, story=None, review=None):
+    def __init__(self, record=RECORD, when=WHEN, story=None, review=None, who_lost=None):
         self.record, self.when, self.story, self.review, self.asked = record, when, story or {}, review or {}, []
+        self.who_lost = who_lost
 
     def ask(self, system, user, max_tokens=0):
         if system == F._RECORD_PROMPT:
             return self.record
+        if system == F._WHO_LOST_PROMPT:
+            return self.who_lost
         if system == F._WHEN_PROMPT:
             # every sentence of the letter as evidence
             return {**self.when, "sentences": [i for i, _ in enumerate(F.split_sentences(LETTER), 1)]} if self.when else None
@@ -477,3 +480,96 @@ if __name__ == "__main__":
 def test_a_police_station_with_a_comma_is_read_without_a_model():
     out = F._regex_fallback("1. District: Bengaluru City          P.S.: Cyber Crime Police Station, Bengaluru\n")
     assert out["police_station"]["value"] == "Cyber Crime Police Station, Bengaluru" and out["district"]["value"] == "Bengaluru City"
+
+
+# ── who did it: only who the sentence means ───────────────────────────────────
+def test_a_description_is_not_a_named_person_unless_the_sentence_says_so():
+    ravi = {"id": "P2", "name": "Ravi Kumar", "informant": False, "identity": "technician"}
+    me = {"id": "P1", "name": "Asha", "informant": True}
+    assert not F.in_sentence(ravi, "The guard says the technician came and opened the chest.")
+    assert F.in_sentence(ravi, "I suspect he came for the visit.")              # "he": from the account around it
+    assert F.in_sentence(ravi, "Ravi Kumar opened the chest.")
+    assert not F.in_sentence(me, "The guard says the technician came.") and F.in_sentence(me, "I checked the lock.")
+    people = [me, ravi]
+    s = {"actors": ["P2"], "others": []}
+    assert F.keep_actors_in_sentence(s, people, "The guard says the technician came.") == ["P2"]
+    assert s["actors"] == [] and len(people) == 2      # no stated actor: ER decides who, from the evidence
+
+
+def test_the_review_cannot_make_a_named_person_the_actor_of_a_sentence_that_does_not_mean_them():
+    story = {**STORY, "blue cap": lambda n: [_st(n, "one man was wearing a blue cap", "One man wore a blue cap.", ["P5"],
+                                                 seen_by=[], part="during")]}
+    # the review says: not the guard (P5) - it was Vikram Shah (P2), who the sentence never names
+    record, case = F.process_fir("CASE_T", LETTER, "t.txt", ScriptedLLM(story=story, review={"blue cap": {
+        "actors": ["P2"], "seen_by": ["P5"], "how_known": "was_told", "told_by": "P5", "part": "during"}}))
+    o = _find(case["observations"], "blue cap")
+    assert o["entity"] != "Vikram Shah"
+
+
+# ── times ─────────────────────────────────────────────────────────────────────
+def test_about_a_time_is_a_window_and_a_belief_is_inferred():
+    text = "I believe the cash was taken at about 9:30 AM on 20/11/2026."
+    it = F._incident_time({"offence_start": "2026-11-20T09:30:00", "offence_end": "2026-11-20T09:30:00",
+                           "evidence": "I believe the cash was taken at about 9:30 AM on 20/11/2026.", "confidence": 0.9}, text, [])
+    assert (it["start"], it["end"], it["best_estimate"]) == ("2026-11-20T09:15:00", "2026-11-20T09:45:00", "2026-11-20T09:30:00")
+    assert it["approximate"] and it["how_known"] == "inferred" and it["confidence"] <= 0.5
+
+
+def test_one_stated_time_is_a_timestamp_and_a_telling_takes_no_incident_time():
+    summary = {"incident_datetime": "2026-11-20T09:30:00", "incident_datetime_end": "2026-11-20T09:30:00", "incidents": []}
+    act = {"entity": "unknown_person_3@C", "part_of_incident": "during", "event_type": "TAKE", "timestamp": "", "time_basis": "unknown"}
+    telling = {"entity": "Mohan Lal", "told_by": "Mohan Lal", "how_known": "was_told", "part_of_incident": "during",
+               "event_type": "COMMUNICATE", "timestamp": "", "time_basis": "unknown"}
+    F.place_fir_claims([act, telling], summary, "")
+    assert act["timestamp"] == "2026-11-20T09:30:00" and "claim_window" not in act
+    assert telling["timestamp"] == "" and "claim_window" not in telling
+
+
+def test_a_date_with_no_clock_time_is_that_day():
+    s = {"time_text": "since 17/11/2026", "event_time": None, "time_from": None, "time_to": None}
+    ts, basis, window = F._stated_time(s, datetime(2026, 11, 21, 12, 40))
+    assert ts is None and basis == "window" and window[0] == datetime(2026, 11, 17)
+
+
+# ── people and statements ─────────────────────────────────────────────────────
+def test_an_organisation_named_only_in_identity_gets_its_name_and_joins_an_entry_of_that_name():
+    text = "Our branch of Deccan Cooperative Bank looks after the ATM. CashLink Services services it."
+    assert F.org_name("organisation", "Deccan Cooperative Bank", text) == "Deccan Cooperative Bank"
+    assert F.org_name("organisation", "CashLink Services", text, [{"name": "CashLink Services"}]) == "CashLink Services"
+    assert F.org_name("person", "cash officer", text) is None
+
+
+def test_reporting_for_an_organisation_is_the_complainant_not_the_victim():
+    raw = {**RECORD, "informant": {**RECORD["informant"], "relation_to_incident": "complainant"}}
+    record = F.build_fir_record("C", LETTER, raw, "x", "t")
+    assert record["people"][0]["roles"] == ["complainant"]
+
+
+def test_a_whole_sentence_copy_next_to_its_parts_is_dropped_and_first_person_is_rewritten():
+    sentence = "I suspect he came and took the cash."
+    st = [{"sentence": 1, "quote": sentence, "content": sentence, "content_is_quote": True},
+          {"sentence": 1, "quote": "took the cash", "content": "He took the cash."},
+          {"sentence": 2, "quote": "I do not accept this.", "content": "I do not accept this.", "content_is_quote": True}]
+    F.drop_whole_sentence_copies(st, [sentence, "I do not accept this."])
+    assert [s["content"] for s in st] == ["He took the cash.", "The informant does not accept this."]
+
+
+def test_a_loss_that_was_an_organisations_makes_it_the_victim_and_the_informant_its_complainant():
+    text = LETTER.replace("a theft at my shop", "a theft at Lakeview Traders, where I am the manager")
+    raw = {**RECORD, "offence": {"value": "theft", "evidence": "a theft at Lakeview Traders", "confidence": 0.9}}
+    llm = ScriptedLLM(record=raw, who_lost={"owner": "organisation", "organisation": "Lakeview Traders",
+                                            "evidence": "a theft at Lakeview Traders, where I am the manager"})
+    record = F.extract_record("C", text, "t.txt", llm)
+    assert [(v["name"], v["kind"]) for v in record["claims"]["victims"]] == [("Lakeview Traders", "organisation")]
+    assert record["anchors"]["informant"]["relation_to_incident"] == "complainant"
+    assert record["people"][0]["roles"] == ["complainant"]
+    # an organisation the FIR does not name is not taken
+    invented = ScriptedLLM(record=raw, who_lost={"owner": "organisation", "organisation": "Acme Corp", "evidence": "where I am the manager"})
+    assert F.extract_record("C", text, "t.txt", invented)["anchors"]["informant"]["relation_to_incident"] == "victim"
+
+
+def test_a_fact_with_nobody_doing_it_gets_no_invented_actor():
+    people = [{"id": "P1", "name": "Asha", "informant": True}]
+    s = {"actors": ["P1"], "others": [], "quote": "Rs. 2,40,000 is missing.", "role": "witness"}
+    F.keep_actors_in_sentence(s, people, "Rs. 2,40,000 is missing.")
+    assert s["actors"] == [] and len(people) == 1 and s["role"] == "unknown"

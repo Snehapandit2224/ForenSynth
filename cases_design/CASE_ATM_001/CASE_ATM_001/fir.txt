@@ -1,0 +1,80 @@
+FIRST INFORMATION REPORT
+(Under Section 173 BNSS)
+
+1. District: Bengaluru East          Police Station: Indiranagar
+   FIR No.: 0517/2026                Date and time of FIR: 21/11/2026 12:40
+
+2. Act and sections: Bharatiya Nyaya Sanhita, 2023 - Sections 303(2), 316(4)
+
+3. Occurrence of offence:
+   Day: Friday          Date: 20/11/2026          Time: at about 9:30 AM
+   Information received at police station: 21/11/2026 12:40
+   General diary reference: Entry No. 34, 21/11/2026 12:40
+
+4. Type of information: Written
+
+5. Place of occurrence: Deccan Cooperative Bank ATM, 100 Feet Road, Indiranagar,
+   Bengaluru 560038. Distance from police station: about 1.5 km, east.
+
+6. Complainant / Informant:
+   Name: Venkatesh Murthy
+   Father's name: Late K. Murthy
+   Age: 44
+   Occupation: Branch Manager, Deccan Cooperative Bank, Indiranagar branch
+   Address: 22, 3rd Cross, HAL 2nd Stage, Indiranagar, Bengaluru 560038
+   Phone: +91 98450 33190
+
+7. Details of known / suspected / unknown accused with full particulars:
+   Suresh Naidu, technician, CashLink Services (ATM service contractor),
+   technician ID TECH-0417.
+
+8. Reasons for delay in reporting by the complainant: The loss was found at the
+   cash reconciliation on 21/11/2026 morning.
+
+9. Particulars of properties stolen: Cash Rs. 2,40,000 (480 notes of Rs. 500)
+   from cassette 2 of ATM ID ATM_DCB_IND_04.
+
+10. Total value of property stolen: Rs. 2,40,000
+
+11. First Information contents:
+
+I am the Branch Manager of Deccan Cooperative Bank, Indiranagar branch. Our
+branch looks after the ATM on 100 Feet Road. The machine is serviced by our
+contractor CashLink Services.
+
+On 19/11/2026 afternoon the ATM showed a fault in cassette 2 and stopped using
+it. We raised a ticket with CashLink (ticket CL-88213). CashLink fixed a visit
+for 20/11/2026 at 9 AM and assigned it to their technician Suresh Naidu. Our
+office informed the ATM guard on the evening of 19/11/2026 that a CashLink
+technician would come at 9 AM. The inside camera of the ATM has not been working
+since 17/11/2026; this was written in the same ticket.
+
+On 21/11/2026 at about 10:15 AM I saw the monitoring alert that cassette 2 was
+empty. I checked the machine with our cash officer. Cassette 2 should have had
+480 notes of Rs. 500, as it was not used by customers after the fault. It was
+empty. Rs. 2,40,000 is missing. There was no footage from the inside camera.
+
+At about 10:25 AM I asked the guard, Ramesh Gowda. He told me that CashLink came
+at nine like the bank said, was inside for some time and went. He told me
+nobody else from any company came.
+
+I checked the lock record of the cash chest. It shows the chest was opened on
+the morning of 20/11/2026 with the user code given to CashLink. The CashLink
+ticket shows the visit was assigned to Suresh Naidu.
+
+I phoned CashLink. Their dispatch confirmed the ticket was Suresh Naidu's. I
+then phoned Suresh Naidu. He said he was not well and did not go to the ATM. I
+do not accept this. The guard says the CashLink technician came, and the chest
+was opened with CashLink's code. From what the guard told me, the technician
+came at nine and was inside for some time, so I believe the cash was taken at
+about 9:30 AM.
+
+Suresh Naidu knew from the ticket that the inside camera was not working. I
+suspect he came for the visit, opened the chest with the CashLink code while
+the camera was off, and took the cash. I request you to take action.
+
+Signature of complainant: Venkatesh Murthy
+
+12. Action taken: Case registered under the above sections and taken up for
+    investigation.
+    Signature of officer in charge: (signed) Sub-Inspector Kavitha Hegde

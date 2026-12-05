@@ -43,7 +43,15 @@ except ImportError:
 
 log = logging.getLogger("forensynth.llm_client")
 
-GROQ_MODEL = "openai/gpt-oss-20b"
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
+# The audio agent uses Groq's larger model: a spoken interview is harder to read
+# (who "he" is, answers that only make sense with the question), and on a test
+# interview the 20b model made the witness the doer of what "he" did and dated
+# nothing, while the 120b model got the doers and times right.
+AUDIO_GROQ_MODEL = os.environ.get("AUDIO_GROQ_MODEL", "openai/gpt-oss-120b")
+# Groq gives each model its own daily allowance: when the FIR / text model's is
+# used up, they carry on with this one (and the audio agent with GROQ_MODEL)
+GROQ_FALLBACK_MODEL = os.environ.get("GROQ_FALLBACK_MODEL", "openai/gpt-oss-120b")
 
 # Fuzzy partial-match threshold for an evidence quote that isn't an exact
 # substring. 90 tolerates small LLM edits (punctuation, a fixed typo) but
@@ -128,8 +136,11 @@ class GroqJSON:
     key / no groq package / --no-llm, and callers must handle that."""
 
     def __init__(self, model: str = GROQ_MODEL, enabled: bool = True,
-                 max_calls: int = 20, min_interval_sec: float = 3.0):
+                 max_calls: int = 20, min_interval_sec: float = 3.0, fallback_model: str | None = None):
         self.model = model
+        # used when `model`'s daily token limit is reached (Groq's free tier
+        # gives each model its own daily allowance)
+        self.fallback_model = fallback_model if fallback_model and fallback_model != model else None
         self.max_calls = max_calls
         self.min_interval_sec = min_interval_sec
         self.calls_made = 0
@@ -200,7 +211,12 @@ class GroqJSON:
                         return parsed
                 log.warning("LLM call failed (attempt %d): %s", attempt + 1, msg[:200])
                 if "per day" in msg:
-                    # waiting seconds cannot help: let callers fall back now
+                    # waiting seconds cannot help
+                    if self.fallback_model:
+                        log.warning("Daily Groq limit reached for %s - continuing with %s.", self.model, self.fallback_model)
+                        note(self.label, "model", self.model, "changed", "its daily token limit was reached", self.fallback_model)
+                        self.model, self.fallback_model = self.fallback_model, None
+                        continue
                     log.warning("Daily Groq limit reached - no more LLM calls in this run.")
                     self._client = None
                     return None

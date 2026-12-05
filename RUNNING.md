@@ -62,6 +62,8 @@ All have defaults; add a line only to change one.
 |---|---|---|
 | `OLLAMA_MODEL` | `qwen3.5:9b` | the agents' local model |
 | `CRITIQUE_MODEL` | `llama3.1:8b` | the Critique's model |
+| `WHISPER_MODEL` | `small` | the speech-to-text model (`base` is faster but mishears names and words) |
+| `AUDIO_GROQ_MODEL` | `openai/gpt-oss-120b` | reads interview and call transcripts. Free tier: 200,000 tokens a day; when they run out, the audio agent carries on with `openai/gpt-oss-20b` and says so |
 | `OLLAMA_NUM_CTX` | `8192` | how much text a question may hold; `4096` uses less GPU memory but cuts long questions |
 | `OLLAMA_KEEP_ALIVE` | `30m` | how long a model stays loaded between questions |
 | `GPU_MAX_TEMP` | `83` | **before every local model question, if the GPU is this hot (deg C) ...** |

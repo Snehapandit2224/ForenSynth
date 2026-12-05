@@ -1,0 +1,52 @@
+CashLink Services Pvt. Ltd.
+Operations Office, 2nd Floor, 81 Old Airport Road, Bengaluru 560017
+
+25/11/2026
+
+To
+The Station House Officer
+Indiranagar Police Station, Bengaluru
+
+Sub: Your letter dated 24/11/2026, Cr. No. 0517/2026 - ATM_DCB_IND_04, 100 Feet Road
+
+Sir/Madam,
+
+With reference to your letter, we give the following information.
+
+1. Ticket CL-88213 was raised by Deccan Cooperative Bank on 19/11/2026 at 14:35
+   for a cassette 2 pick failure. It was assigned on 19/11/2026 at 16:05 to our
+   technician Suresh Naidu (TECH-0417) for a visit on 20/11/2026 at 09:00.
+
+2. On 20/11/2026 at 07:30, Suresh Naidu informed our dispatch desk on WhatsApp
+   that he was unwell and could not attend, and that he would attend on Monday.
+   Dispatch acknowledged at 08:41. The ticket was not reassigned and the bank was
+   not informed. We regret this lapse. No CashLink technician was sent to
+   ATM_DCB_IND_04 on 20/11/2026.
+
+3. The safe lock at this ATM has a user code (user 03) for CashLink. This one
+   code is shared by CashLink technicians who attend Deccan Cooperative Bank
+   ATMs. It was last changed in March 2025.
+
+4. Persons who held the user 03 code in the last 12 months:
+
+   Current technicians
+   a. Suresh Naidu, TECH-0417, +91 98860 41730
+   b. Prakash Rao, TECH-0388, +91 99860 22417
+   c. Imtiaz Khan, TECH-0452, +91 90080 61935
+   d. Shivakumar B., TECH-0469, +91 97390 47102
+
+   Former technicians
+   e. Manjunath K, TECH-0311, left 31/05/2026. ID card and key set returned.
+      Last known mobile +91 94481 66302.
+   f. Arjun Rao, TECH-0425, left 14/08/2026. ID card returned. Key set KS-17
+      (ATM top panel and safe door keys, this ATM model) and uniform jacket not
+      returned. Last known mobile +91 97411 58264.
+
+5. The top panel and safe door keys are common to all ATMs of this model.
+
+We will change the user 03 code at all Deccan Cooperative Bank ATMs this week.
+We will cooperate fully with the investigation.
+
+Yours faithfully,
+(signed)
+Operations Manager, CashLink Services Pvt. Ltd.

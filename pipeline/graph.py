@@ -612,7 +612,7 @@ def run_pipeline(
     enable_video: bool = False,
     llm: bool = True,
     output: str = "./output",
-    db: str = "./forensynth.db",
+    db: str = str(_root / "forensynth.db"),     # the project folder's, which the dashboard reads
     local_llm: bool = True,
     skip_video: bool = False,
     skip_report: bool = False,

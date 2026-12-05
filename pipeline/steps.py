@@ -334,7 +334,7 @@ def report_inputs(mem, case_id, manifest=None) -> dict:
     fir_rec = {k: fir.get(k) for k in ("fir_number", "police_station", "date_of_report", "informant", "offence",
                                         "incident_location", "incident_start", "incident_end", "extractor")} if fir else {}
     if fir:
-        fir_rec["dropped"] = _load(fir.get("dropped_json")) or []
+        fir_rec["dropped"] = fir.get("dropped") or []      # load_fir_record has already decoded it
     brief = mem.load_case_brief(case_id) or {}
     if manifest and Path(manifest).exists():
         manifest = json.loads(Path(manifest).read_text(encoding="utf-8-sig"))

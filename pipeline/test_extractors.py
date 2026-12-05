@@ -375,3 +375,364 @@ def test_two_mentions_with_one_number_get_the_same_phone_clue():
     ms = {m.label: m for m in IG.build_mentions(obs)}
     assert ms["Arun CL"].contacts == ms["Arun Rao"].contacts == ["9741158264"] and not ms["Ravi Shetty"].contacts
     assert any(c.startswith("same phone") for c in IG.clues(ms["Arun CL"], ms["Arun Rao"]))
+
+
+# ── audio: lines nobody used, times from speech, introduced names ──────────────
+def _extraction(llm):
+    """The extraction questions only (not the "who is named" one)."""
+    return [p for p in llm.prompts if p[0].startswith("You turn a transcript")]
+
+
+INTERVIEW = [{"speaker": "SPEAKER_00", "start": 0.0, "end": 3.0, "text": "Statement of Asha Rao. Tell me about Friday the 20th.", "avg_logprob": -0.2},
+             {"speaker": "SPEAKER_01", "start": 3.0, "end": 5.0, "text": "Around 930 he came.", "avg_logprob": -0.2},
+             {"speaker": "SPEAKER_00", "start": 5.0, "end": 6.0, "text": "Did you see his face?", "avg_logprob": -0.2},
+             {"speaker": "SPEAKER_01", "start": 6.0, "end": 7.0, "text": "Not properly, madam.", "avg_logprob": -0.2},
+             {"speaker": "SPEAKER_01", "start": 7.0, "end": 9.0, "text": "His cap was low and he was looking down.", "avg_logprob": -0.2},
+             {"speaker": "SPEAKER_00", "start": 9.0, "end": 10.0, "text": "Okay.", "avg_logprob": -0.2}]
+
+
+def test_lines_no_observation_used_are_asked_about_once_more():
+    first = {"people": [], "speakers": [], "observations": [
+        _raw(actor="unknown_man_1", evidence="Around 930 he came", event_type="ARRIVE", event_time="2026-11-20T09:30:00",
+             time_text="Around 930", time_basis="explicit", time_relation="earlier")]}
+    second = {"people": [], "observations": [
+        _raw(actor="E2_SPEAKER_01", evidence="Not properly, madam.", content="The speaker did not see his face properly."),
+        _raw(actor="unknown_man_1", evidence="His cap was low and he was looking down", content="unknown_man_1 wore his cap low."),
+        _raw(actor="unknown_man_1", evidence="Around 930 he came", content="a repeat")]}
+    llm = LLM(first, second)
+    obs = A.extract_events(INTERVIEW, datetime(2026, 11, 23, 14), "police station", "E2", "i.wav", llm)
+    assert len(_extraction(llm)) == 3         # the first follow-up helped and a line was left: one more (no answer)
+    asked = llm.prompts[1][1].split("not used by any observation yet")[1]
+    assert "Not properly" in asked and "His cap was low" in asked
+    assert "Did you see his face" not in asked and "Okay." not in asked and "Around 930" not in asked
+    assert len(obs) == 3                                                   # the repeat is dropped
+    assert obs[0]["timestamp"] == "2026-11-20T09:30:00" and obs[0]["time_text"] == "Around 930"
+
+
+def test_nothing_unused_means_no_second_question():
+    llm = LLM({"people": [], "speakers": [], "observations": [
+        _raw(actor="unknown_man_1", evidence="A man took the folder last week", event_type="TAKE"),
+        _raw(actor="SPEAKER_00", evidence="I'm inside", time_relation="now")]})
+    A.extract_events(SEGS, datetime(2026, 11, 20, 9), "x", "E2", "c.wav", llm)
+    assert len(llm.prompts) == 1
+
+
+def test_a_name_another_speaker_gives_is_kept_apart_from_a_stated_one():
+    answer = {"people": [], "observations": [_raw(actor="E2_SPEAKER_01", evidence="Not properly, madam.")],
+              "speakers": [{"label": "SPEAKER_01", "name": None, "introduced_as": "Asha Rao", "introduced_by": "SPEAKER_00"}]}
+    obs = A.extract_events(INTERVIEW, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", LLM(answer))
+    assert obs[0]["introduced_as"] == "Asha Rao" and obs[0]["introduced_by"] == "E2_SPEAKER_00"
+    assert "self_identified_as" not in obs[0]
+    guessed = {**answer, "speakers": [{"label": "SPEAKER_01", "introduced_as": "Vik Mehta", "introduced_by": "SPEAKER_00"}]}
+    assert "introduced_as" not in A.extract_events(INTERVIEW, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", LLM(guessed))[0]
+
+
+def test_an_introduced_name_is_a_moderate_clue_never_a_rule():
+    import identity_graph as IG
+    obs = [{"obs_id": "O1", "entity": "E2_SPEAKER_01", "audio_file": "i.wav", "modality": "audio",
+            "introduced_as": "Asha Rao", "introduced_by": "E2_SPEAKER_00"},
+           {"obs_id": "O2", "entity": "Asha Rao", "source_doc": "fir", "modality": "text"}]
+    ms = {m.label: m for m in IG.build_mentions(obs)}
+    found = IG.clues(ms["E2_SPEAKER_01"], ms["Asha Rao"])
+    assert found == ["introduced by another speaker under the same name: asha rao (moderate support)"]
+    assert "introduced by another speaker as: Asha Rao (by E2_SPEAKER_00)" in IG.profile_text([ms["E2_SPEAKER_01"]])
+
+
+def test_speech_to_text_clock_times_count_but_years_and_amounts_do_not():
+    for t in ("Around 930 he came", "at 1405", "about 945"):
+        assert T._CLOCK.search(t), t
+    for t in ("by 2026", "around 500 rupees", "at 2500"):
+        assert not T._CLOCK.search(t), t
+
+
+def test_the_speaker_is_not_made_the_doer_of_what_someone_else_did():
+    answer = {"people": [], "speakers": [], "observations": [
+        _raw(actor="E2_SPEAKER_01", evidence="His cap was low and he was looking down", content="wrong doer"),
+        _raw(actor="E2_SPEAKER_01", evidence="Not properly, madam.", content="the speaker did not see the face")]}
+    obs = A.extract_events(INTERVIEW, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", LLM(answer))
+    assert [o["content"] for o in obs] == ["the speaker did not see the face"]
+
+
+def test_a_name_counts_as_their_own_only_when_they_say_it_of_themselves():
+    segs = [{"speaker": "SPEAKER_00", "start": 0.0, "end": 2.0, "text": "Statement of Asha Rao.", "avg_logprob": -0.2},
+            {"speaker": "SPEAKER_01", "start": 2.0, "end": 4.0, "text": "I am Vik Mehta, I saw the van leave.", "avg_logprob": -0.2}]
+    answer = {"people": [], "observations": [_raw(actor="E2_SPEAKER_00", evidence="Statement of Asha Rao"),
+                                             _raw(actor="E2_SPEAKER_01", evidence="I saw the van leave")],
+              "speakers": [{"label": "SPEAKER_00", "name": "Asha Rao"}, {"label": "SPEAKER_01", "name": "Vik Mehta"}]}
+    obs = {o["entity"]: o for o in A.extract_events(segs, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", LLM(answer))}
+    assert "self_identified_as" not in obs["E2_SPEAKER_00"] and "introduced_as" not in obs["E2_SPEAKER_00"]
+    assert obs["E2_SPEAKER_01"]["self_identified_as"] == "Vik Mehta"
+
+
+def test_a_later_part_is_told_the_day_and_the_question_before_it():
+    segs = ([{"speaker": "SPEAKER_00", "start": 0.0, "end": 1.0, "text": "Tell me about Friday the 20th.", "avg_logprob": -0.2}]
+            + [{"speaker": "SPEAKER_01", "start": float(i), "end": i + 1.0, "text": f"Filler line {i} " + "word " * 40, "avg_logprob": -0.2}
+               for i in range(1, 12)]
+            + [{"speaker": "SPEAKER_00", "start": 20.0, "end": 21.0, "text": "When did he leave?", "avg_logprob": -0.2},
+               {"speaker": "SPEAKER_01", "start": 21.0, "end": 22.0, "text": "Around 945.", "avg_logprob": -0.2}])
+    assert len(A._transcript_parts(segs)) > 1
+    ctx = [s["text"] for s in A.earlier_context(segs[:-1])]
+    assert ctx[0] == "Tell me about Friday the 20th." and ctx[-1] == "When did he leave?"
+
+
+def test_a_bare_number_as_the_time_takes_the_clock_words_around_it():
+    segs = [{"speaker": "SPEAKER_01", "start": 0.0, "end": 2.0, "text": "Madam, I came at 7.", "avg_logprob": -0.2}]
+    answer = {"people": [], "speakers": [], "observations": [
+        _raw(actor="E2_SPEAKER_01", evidence="Madam, I came at 7.", event_time="2026-11-20T07:00:00", time_text="7",
+             time_basis="explicit", time_relation="earlier")]}
+    obs = A.extract_events(segs, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", LLM(answer))
+    assert obs[0]["timestamp"] == "2026-11-20T07:00:00" and obs[0]["time_text"] == "at 7"
+
+
+def test_nobody_is_not_a_person():
+    segs = [{"speaker": "SPEAKER_01", "start": 0.0, "end": 2.0, "text": "Nobody else from any company went in.", "avg_logprob": -0.2}]
+    answer = {"people": [], "speakers": [], "observations": [
+        _raw(actor="nobody else from any company", evidence="Nobody else from any company went in")]}
+    obs = A.extract_events(segs, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", LLM(answer))
+    assert obs[0]["entity"] == "E2_SPEAKER_01"
+
+
+def test_days_a_transcript_names_are_worked_out_from_the_recording_date():
+    rec = datetime(2026, 11, 23, 14)                    # a Monday
+    got = {w: f"{d:%Y-%m-%d}" for w, d in A.named_days(
+        "Today is 23rd November. Tell me about Friday, the 20th. What did you tell the manager on Saturday? "
+        "Was it Friday the 21st? He left yesterday. 15-20 minutes. 3 weeks only.", rec)}
+    # "yesterday" / "Today" are relative to the day being talked about: not listed
+    assert got == {"23rd November": "2026-11-23", "Friday, the 20th": "2026-11-20", "Saturday": "2026-11-21"}
+    assert A.named_days("On Thursday evening they said he will come tomorrow", rec) == [("Thursday", datetime(2026, 11, 19))]
+    assert A.named_days("on December 30th", datetime(2026, 1, 2))[0][1] == datetime(2025, 12, 30)
+    assert A.named_days("Friday", None) == []
+
+
+def test_a_line_with_a_clock_time_but_no_dated_observation_is_asked_again_and_gets_its_time():
+    segs = [{"speaker": "SPEAKER_00", "start": 0.0, "end": 1.0, "text": "When did he come out?", "avg_logprob": -0.2},
+            {"speaker": "SPEAKER_01", "start": 1.0, "end": 2.0, "text": "Around 9.45.", "avg_logprob": -0.2},
+            {"speaker": "SPEAKER_01", "start": 2.0, "end": 4.0, "text": "I told Sir that he had come at 9.", "avg_logprob": -0.2}]
+    first = {"people": [], "speakers": [], "observations": [
+        _raw(actor="unknown_man_1", evidence="Around 9.45.", content="he came out"),
+        _raw(actor="E2_SPEAKER_01", evidence="I told Sir that he had come at 9", content="the speaker told Sir")]}
+    second = {"people": [], "observations": [
+        _raw(actor="unknown_man_1", evidence="Around 9.45.", content="he came out", event_time="2026-11-20T09:45:00",
+             time_text="Around 9.45", time_basis="explicit", time_relation="earlier"),
+        _raw(actor="unknown_man_1", evidence="I told Sir that he had come at 9", content="he came at 9",
+             event_time="2026-11-20T09:00:00", time_text="at 9", time_basis="explicit", time_relation="earlier")]}
+    llm = LLM(first, second)
+    obs = A.extract_events(segs, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", llm)
+    asked = llm.prompts[1][1].split("no observation has as its event_time")[1]
+    assert "Around 9.45" in asked and "I told Sir" in asked
+    by = {(o["entity"], o["content"]): o for o in obs}
+    assert by[("unknown_man_1@E2", "he came out")]["timestamp"] == "2026-11-20T09:45:00"
+    assert by[("E2_SPEAKER_01", "the speaker told Sir")]["timestamp"] == ""          # the telling keeps no time
+    # and a line asked about only for its time gives no NEW observation (here: a second arrival)
+    assert ("unknown_man_1@E2", "he came at 9") not in by
+
+
+def test_a_quote_over_two_of_a_speakers_lines_is_kept():
+    segs = [{"speaker": "SPEAKER_01", "start": 0.0, "end": 1.0, "text": "Never met.", "avg_logprob": -0.2},
+            {"speaker": "SPEAKER_01", "start": 1.0, "end": 3.0, "text": "I am hearing his name for the first time.", "avg_logprob": -0.2}]
+    answer = {"people": [], "speakers": [], "observations": [
+        _raw(actor="E2_SPEAKER_01", evidence="Never met. I am hearing his name for the first time.", content="never met him")]}
+    obs = A.extract_events(segs, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", LLM(answer))
+    assert len(obs) == 1 and obs[0]["said_at"] == "2026-11-23T14:00:00"
+
+
+def test_a_second_follow_up_only_while_the_first_one_helped():
+    first = {"people": [], "speakers": [], "observations": []}
+    one = {"people": [], "observations": [_raw(actor="E2_SPEAKER_01", evidence="Not properly, madam.", content="no face")]}
+    two = {"people": [], "observations": [_raw(actor="unknown_man_1", evidence="His cap was low and he was looking down", content="cap low")]}
+    llm = LLM(first, one, two, {"people": [], "observations": []})
+    obs = A.extract_events(INTERVIEW, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", llm)
+    assert len(_extraction(llm)) == 1 + A.FOLLOW_UPS and {o["content"] for o in obs} == {"no face", "cap low"}
+    llm = LLM(first, {"people": [], "observations": []}, two)
+    A.extract_events(INTERVIEW, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", llm)
+    assert len(_extraction(llm)) == 2                   # the first follow-up added nothing: no second one
+
+
+def test_when_the_audio_models_daily_limit_is_reached_the_smaller_model_carries_on():
+    import llm_client as LC
+
+    class Fake:
+        def __init__(self):
+            self.models = []
+            self.chat = self
+            self.completions = self
+
+        def create(self, model, **kw):
+            self.models.append(model)
+            if model == "big":
+                raise RuntimeError("Rate limit reached for model `big` on tokens per day (TPD): Limit 200000")
+            msg = type("M", (), {"content": '{"ok": true}'})
+            return type("R", (), {"choices": [type("C", (), {"message": msg})]})
+
+    g = LC.GroqJSON(model="big", enabled=False, fallback_model="small", min_interval_sec=0)
+    g._client = Fake()
+    assert g.ask("s", "u") == {"ok": True} and g._client.models == ["big", "small"] and g.model == "small"
+    lone = LC.GroqJSON(model="big", enabled=False, min_interval_sec=0)
+    lone._client = Fake()
+    assert lone.ask("s", "u") is None and not lone.available           # no fallback: stops as before
+
+
+# ── a plan dated before it was made goes back to the model ─────────────────────
+PLAN_SEGS = [{"speaker": "SPEAKER_01", "start": 0.0, "end": 3.0,
+              "text": "Thursday evening bank people phoned me, the technician will come at 9 to repair the machine.", "avg_logprob": -0.2}]
+
+
+def _plan(event_time):
+    return _raw(actor="the technician", evidence="the technician will come at 9 to repair the machine", event_time=event_time,
+                time_text="at 9", time_basis="explicit", time_relation="planned", planned_at="2026-11-19T18:00:00")
+
+
+def test_a_plan_dated_before_it_was_made_is_asked_again_and_fixed():
+    llm = LLM({"people": [], "speakers": [], "observations": [_plan("2026-11-19T09:00:00")]},
+              {"plans": [{"evidence": "the technician will come at 9 to repair the machine", "event_time": "2026-11-20T09:00:00"}]})
+    obs = A.extract_events(PLAN_SEGS, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", llm)
+    assert obs[0]["timestamp"] == "2026-11-20T09:00:00" and "BEFORE the plan was made" in llm.prompts[1][1]
+
+
+def test_a_plan_still_dated_before_it_was_made_loses_its_time():
+    llm = LLM({"people": [], "speakers": [], "observations": [_plan("2026-11-19T09:00:00")]},
+              {"plans": [{"evidence": "the technician will come at 9 to repair the machine", "event_time": "2026-11-19T09:00:00"}]})
+    obs = A.extract_events(PLAN_SEGS, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", llm)
+    assert obs[0]["timestamp"] == ""
+
+
+def test_a_plan_dated_after_it_was_made_is_not_asked_about():
+    llm = LLM({"people": [], "speakers": [], "observations": [_plan("2026-11-20T09:00:00")]})
+    obs = A.extract_events(PLAN_SEGS, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", llm)
+    assert obs[0]["timestamp"] == "2026-11-20T09:00:00" and len(llm.prompts) == 1
+
+
+# ── past told as now; interview openings; names split by speech-to-text ────────
+def test_an_answer_about_the_past_is_not_dated_when_it_was_said():
+    segs = [{"speaker": "SPEAKER_00", "start": 0.0, "end": 1.0, "text": "Anybody else went in?", "avg_logprob": -0.2},
+            {"speaker": "SPEAKER_01", "start": 1.0, "end": 2.0, "text": "Only customers.", "avg_logprob": -0.2},
+            {"speaker": "SPEAKER_01", "start": 2.0, "end": 3.0, "text": "I am outside the gate now.", "avg_logprob": -0.2}]
+    answer = {"people": [], "speakers": [], "observations": [
+        _raw(actor="customers", evidence="Only customers.", time_relation="now"),
+        _raw(actor="E2_SPEAKER_01", evidence="I am outside the gate now.", time_relation="now")]}
+    obs = A.extract_events(segs, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", LLM(answer))
+    by = {o["evidence"]: o for o in obs}
+    assert by["Only customers."]["timestamp"] == "" and by["Only customers."]["time_relation"] == "earlier"
+    assert by["I am outside the gate now."]["timestamp"] == "2026-11-23T14:00:02"
+
+
+def test_when_nobody_has_a_name_the_model_is_asked_who_is_named_and_code_checks_it():
+    segs = [{"speaker": "SPEAKER_00", "start": 0.0, "end": 2.0, "text": "Please tell us what you saw, Mr Rao.", "avg_logprob": -0.2},
+            {"speaker": "SPEAKER_01", "start": 2.0, "end": 4.0, "text": "I saw the van leave.", "avg_logprob": -0.2}]
+    first = {"people": [], "speakers": [], "observations": [_raw(actor="E2_SPEAKER_01", evidence="I saw the van leave"),
+                                                            _raw(actor="E2_SPEAKER_00", evidence="Please tell us what you saw")]}
+    named = {"named": [{"label": "SPEAKER_01", "name": "Mr Rao", "by": "SPEAKER_00", "quote": "tell us what you saw, Mr Rao"}]}
+    llm = LLM(first, named)
+    obs = A.extract_events(segs, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", llm)
+    assert "name ANOTHER speaker" in llm.prompts[-1][0]
+    rao = next(o for o in obs if o["entity"] == "E2_SPEAKER_01")
+    assert rao["introduced_as"] == "Mr Rao" and rao["introduced_by"] == "E2_SPEAKER_00"
+    # words the naming speaker never said, or naming themselves: not kept
+    for bad in ({"label": "SPEAKER_01", "name": "Mr Rao", "by": "SPEAKER_01", "quote": "tell us what you saw, Mr Rao"},
+                {"label": "SPEAKER_01", "name": "Mr Rao", "by": "SPEAKER_00", "quote": "this is Mr Rao speaking"}):
+        obs = A.extract_events(segs, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", LLM(first, {"named": [bad]}))
+        assert not any("introduced_as" in o for o in obs)
+
+
+def test_one_name_written_two_ways_is_a_clue_never_a_rule():
+    import identity_graph as IG
+    obs = [{"obs_id": "O1", "entity": "CashLink", "source_doc": "t1", "modality": "text"},
+           {"obs_id": "O2", "entity": "cash link", "audio_file": "a.wav", "modality": "audio"}]
+    ms = {m.label: m for m in IG.build_mentions(obs)}
+    found = IG.clues(ms["CashLink"], ms["cash link"])
+    assert found == ["one name written two ways: cashlink / cash link (moderate support)"]
+    assert not any(c.startswith(("same phone", "same name")) for c in found)
+
+
+# ── text: logs read by code, unused lines, plans, passive doers ──────────────────
+JOURNAL = ("timestamp,terminal,event,detail\n2026-11-20 08:44:20,ATM_X,CARD_INSERTED,card=XXXX8860\n"
+           "2026-11-20 09:02:05,ATM_X,TOP_HATCH_OPEN,\n2026-11-20 09:04:30,ATM_X,CASSETTE_REMOVED,CST2 logical_count=480\n")
+LOCK = "timestamp,lock,user,event\n2026-11-20 00:00:00,LOCK_X,SYSTEM,DAILY_SELFTEST_OK\n2026-11-20 09:03:41,LOCK_X,USER_03,OPEN\n"
+
+
+def test_a_log_is_read_by_code_every_row_with_no_model():
+    class NoCalls:
+        available, model = True, "x"
+
+        def ask(self, *a, **k):
+            raise AssertionError("a log must not be sent to the model")
+    doc = T._doc("journal", JOURNAL, doc_type_hint="log")
+    entry = {"evidence_id": "E5", "device_id": "ATM_X", "clock_status": "verified", "clock_offset_sec": 0}
+    obs = T.extract_observations(T.apply_manifest([doc], entry), NoCalls())
+    assert [o["timestamp"] for o in obs] == ["2026-11-20T08:44:20", "2026-11-20T09:02:05", "2026-11-20T09:04:30"]
+    assert obs[1]["content"] == "ATM_X: TOP_HATCH_OPEN" and obs[1]["event_type"] == "OTHER" and obs[1]["extraction"] == "log_rows"
+    assert obs[2]["evidence"] == "2026-11-20 09:04:30,ATM_X,CASSETTE_REMOVED,CST2 logical_count=480"
+
+
+def test_a_log_row_is_done_by_its_user_else_its_device_and_its_clock_offset_is_applied():
+    rows = T.log_rows({**T._doc("lock", LOCK), "entry": {"device_id": "LOCK_X", "clock_offset_sec": -120}})
+    assert [r["actor"] for r in rows] == ["LOCK_X", "USER_03"] and rows[1]["entity_type"] == "account"
+    assert rows[1]["event_time"] == datetime(2026, 11, 20, 9, 5, 41)          # 120 s slow: real = shown + 120 s
+    lines = "2026-11-20 09:00:01 door A opened by badge 7731\n2026-11-20 09:05:12 door A closed\n"
+    assert len(T.log_rows(T._doc("doors", lines))) == 2
+
+
+def test_a_letter_or_a_form_is_not_a_log():
+    assert T.log_rows(T._doc("letter", "Sir,\nOn 20/11/2026 at 07:30 he informed us.\nYours faithfully")) is None
+    assert T.log_rows(T._doc("form", "Ticket no.: CL-1\nRaised: 19/11/2026 14:35\nStatus: Assigned")) is None
+
+
+def test_lines_with_dates_or_list_items_that_nothing_used_are_asked_about_again():
+    text = ("Call log:\n19/11/2026  20:02:14  Outgoing  +91 97411 58264  Arjun CL  00:04:12\n"
+            "The phone was handed over on 24/11/2026 at 11:00.\n"
+            "f. Arjun Rao, TECH-0425, left 14/08/2026. Key set not returned.")
+    doc = T._doc("note", text, doc_type_hint="police_note")
+    first = {"doc_type": "account", "people": [], "observations": [
+        _raw(actor="unknown_person", evidence="The phone was handed over on 24/11/2026 at 11:00", content="handed over")]}
+    second = {"people": [], "observations": [
+        _raw(actor="Suresh", evidence="19/11/2026  20:02:14  Outgoing  +91 97411 58264  Arjun CL  00:04:12", content="a call"),
+        _raw(actor="Arjun Rao", evidence="Key set not returned", content="Arjun Rao did not return the key set")]}
+    llm = LLM(first, second)
+    obs = T.extract_observations([doc], llm)
+    asked = llm.prompts[1][1].split("not used by any observation yet")[1]
+    assert "20:02:14" in asked and "Arjun Rao, TECH-0425" in asked and "handed over" not in asked
+    assert {o["content"] for o in obs} == {"handed over", "a call", "Arjun Rao did not return the key set"}
+
+
+def test_a_scheduled_time_is_a_plan_not_a_sign_it_happened():
+    doc = T._doc("ticket", "Scheduled visit:  20/11/2026 09:00\nThe scheduled technician arrived at 09:01.", doc_type_hint="ticket")
+    obs, _ = _text(doc, _raw(actor="CashCo", evidence="Scheduled visit:  20/11/2026 09:00", time_relation="earlier"),
+                   _raw(actor="unknown_man_1", evidence="The scheduled technician arrived at 09:01", time_relation="earlier"))
+    assert obs[0]["time_relation"] == "planned" and obs[1]["time_relation"] == "earlier"
+
+
+def test_a_passive_sentence_is_done_by_whoever_it_names():
+    ev = {"actor": "CashCo Services", "evidence": "Ticket CL-1 was raised by Deccan Cooperative Bank on 19/11/2026 at 14:35",
+          "content": "CashCo raised the ticket."}
+    assert T.passive_doer(ev)["actor"] == "Deccan Cooperative Bank"
+    own = {"actor": "Ravi", "evidence": "The file was sent by Ravi at noon", "content": "Ravi sent it."}
+    assert T.passive_doer(own)["actor"] == "Ravi"
+
+
+def test_a_quote_that_sums_up_a_whole_list_does_not_use_each_line_of_it():
+    chunk = "4. Persons who held the code:\n   a. Ravi Kumar, TECH-1, +91 90000 11111\n   b. Meena Iyer, TECH-2, left 14/08/2026."
+    summary = [{"evidence": "Persons who held the code: a. Ravi Kumar, TECH-1, +91 90000 11111 b. Meena Iyer, TECH-2, left 14/08/2026."}]
+    left = T.unused_doc_lines(chunk, summary)
+    assert "a. Ravi Kumar, TECH-1, +91 90000 11111" in left and "b. Meena Iyer, TECH-2, left 14/08/2026." in left
+    assert T.unused_doc_lines(chunk, [{"evidence": "a. Ravi Kumar, TECH-1, +91 90000 11111"}]).count("a. Ravi Kumar, TECH-1, +91 90000 11111") == 0
+
+
+def test_the_same_fact_under_another_doer_is_one_observation_and_follow_ups_stop_when_they_stop_helping():
+    a = {"evidence": "19/11/2026  20:02:14  Outgoing  +91 97411 58264", "event_time": datetime(2026, 11, 19, 20, 2, 14), "content": "x called"}
+    b = {**a, "content": "the phone owner called"}
+    assert T.same_observation(a, b)
+    text = "Device:   Galaxy A34, black 2026\nNumber:   +91 98860 41730\nThe phone was handed over on 24/11/2026 at 11:00."
+    doc = T._doc("note", text, doc_type_hint="police_note")
+    first = {"doc_type": "account", "people": [], "observations": [
+        _raw(actor="unknown_person", evidence="The phone was handed over on 24/11/2026 at 11:00", content="handed over")]}
+    useless = {"people": [], "observations": [_raw(actor="unknown_person", evidence="The phone was handed over on 24/11/2026 at 11:00",
+                                                   content="handed over")]}
+    llm = LLM(first, useless, useless)
+    T.extract_observations([doc], llm)
+    assert len(llm.prompts) == 2                      # labels stay "unused": one follow-up, then it stops
+
+
+def test_a_passive_by_clause_only_names_the_doer_of_its_own_act():
+    ev = {"actor": "CashCo", "content": "CashCo assigned the ticket to Ravi.",
+          "evidence": "Ticket CL-1 was raised by Deccan Cooperative Bank. It was assigned to our technician Ravi."}
+    assert T.passive_doer(ev)["actor"] == "CashCo"

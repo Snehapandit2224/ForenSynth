@@ -84,7 +84,7 @@ def main():
                     help="Run the video agent on the case's video (calls the Gemini API; off by default)")
     p.add_argument("--no-llm",  action="store_true")
     p.add_argument("--output",  default="./output")
-    p.add_argument("--db",      default="./forensynth.db", help="Path to forensynth.db")
+    p.add_argument("--db",      default=str(_root / "forensynth.db"), help="Path to forensynth.db (default: the project folder's, which the dashboard reads)")
     p.add_argument("--skip-video",  action="store_true", default=False,
                    help="Skip scene-reconstruction video generation")
     p.add_argument("--skip-report", action="store_true", default=False,

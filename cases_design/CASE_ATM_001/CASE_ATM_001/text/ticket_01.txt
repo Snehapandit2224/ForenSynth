@@ -1,0 +1,15 @@
+CashLink Services - Field Service Ticket
+Printed: 21/11/2026 10:40
+
+Ticket no.:       CL-88213
+Client:           Deccan Cooperative Bank, Indiranagar branch
+Site:             ATM_DCB_IND_04, 100 Feet Road, Indiranagar
+Raised:           19/11/2026 14:35 by client (host alert)
+Fault:            CST2 pick failure. Cassette 2 disabled by ATM.
+Client remarks:   Interior CCTV offline since 17/11 (bank vendor scope, not CashLink).
+Priority:         P2
+Assigned:         19/11/2026 16:05 to TECH-0417 (Suresh Naidu)
+Scheduled visit:  20/11/2026 09:00
+Status:           Assigned
+Visit log:        (no entries)
+Closure notes:    (none)

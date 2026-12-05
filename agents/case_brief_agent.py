@@ -118,6 +118,13 @@ RULES
 4. Opinions, feelings and requests are not claims: put their numbers in "skipped". Keep suspicions ("the informant
    suspects Ravi"): they are claims about who.
 5. Every number must be in a claim or in "skipped".
+6. Only what other evidence (a record, a recording, a witness, a document) could confirm or contradict about the
+   incident and the people in it. The informant's own routine steps after finding out ("the informant checked the
+   records", "the informant phoned X") are not claims, unless what they found or were told is in the statement -
+   then the claim is what was found or told. Put the routine steps in "skipped".
+7. One claim per fact. Two statements that say the same fact give ONE claim with both numbers.
+8. Say who: name the person as the statements do. Never "the suspect", "the accused", "he" or "she" in a claim.
+9. A when-question asks "if ever", not "if anyone": "When, if ever, did the visit take place?".
 
 EXAMPLE
 S1 "A tall man broke the shop window." (the informant saw it)
@@ -223,6 +230,7 @@ def collect_statements(record: dict) -> list[dict]:
             "time_basis": s.get("time_basis") or "unknown", "claim_window": s.get("claim_window"),
             "people": [p for p in [s.get("actor"), *(s.get("with") or []), *(s.get("others") or [])] if p],
             "location": s.get("location"),
+            "event_type": s.get("event_type"),
         })
 
     claims = record.get("claims") or {}
@@ -238,17 +246,24 @@ def collect_statements(record: dict) -> list[dict]:
             continue
         start, end = when["start"], when.get("end") or when["start"]
         what = f"What the FIR calls \"{when['what']}\"" if len(incidents) > 1 and when.get("what") else "The offence"
-        add(f"{what} happened at {start}." if start == end else f"{what} happened between {start} and {end}.",
-            when.get("evidence"), time_basis="window", claim_window=[start, end])
+        if when.get("approximate") and when.get("best_estimate"):
+            text = f"{what} happened at about {when['best_estimate']}."     # "at about 9:30": the window is 9:15-9:45
+        else:
+            text = f"{what} happened at {start}." if start == end else f"{what} happened between {start} and {end}."
+        add(text, when.get("evidence"), time_basis="window", claim_window=[start, end],
+            how_known="inferred" if when.get("how_known") == "inferred" else "not_stated")
         if len(incidents) > 1 and when.get("place"):
             add(f"{what} happened at {when['place']}.", when.get("evidence"), location=when["place"])
     place = _value(claims.get("incident_location"))
     if place and len(incidents) < 2:
         add(f"The offence happened at {place}.", claims["incident_location"].get("evidence"), location=place)
-    involved = {"taken": "was taken or copied", "used": "was used", "damaged": "was damaged"}
+    involved = {"taken": "was taken", "used": "was used", "damaged": "was damaged"}
     for item in claims.get("items") or []:
         if item.get("part") in involved:
-            add(f"{item.get('item')} {involved[item['part']]}.", item.get("evidence"))
+            # information can be copied without anything going missing; money and things are taken
+            verb = "was copied or taken" if item["part"] == "taken" and item.get("kind") in ("data", "document", "account") \
+                else involved[item["part"]]
+            add(f"{item.get('item')} {verb}.", item.get("evidence"))
     for p in claims.get("accused") or []:
         who = p.get("name") or "An unnamed accused person"
         if p.get("appearance"):
@@ -304,9 +319,9 @@ def ask_checked(llm, system: str, user: str, answer_format: dict,
                 check: Callable[[dict], list[str]], max_tokens: int = 3000) -> None:
     """Ask, check, and ask again with what was wrong. `check` keeps what
     passed and returns the problems; [] ends it."""
-    note = ""
+    feedback = ""                           # (not "note": that is the trail function)
     for attempt in range(1, MAX_TRIES + 1):
-        raw = llm.ask(system, user + note, max_tokens=max_tokens, schema=answer_format)
+        raw = llm.ask(system, user + feedback, max_tokens=max_tokens, schema=answer_format)
         if not isinstance(raw, dict):
             return                          # the client has already retried
         problems = check(raw)
@@ -315,7 +330,7 @@ def ask_checked(llm, system: str, user: str, answer_format: dict,
         log.info("  attempt %d: %d problem(s): %s", attempt, len(problems), "; ".join(problems)[:300])
         note("case_brief", "claims" if "claim" in system[:400].lower() else "event types", f"attempt {attempt}",
              "sent_back", "; ".join(problems[:4]))
-        note = ("\n\nYour last answer had these problems:\n- " + "\n- ".join(problems[:10]) +
+        feedback = ("\n\nYour last answer had these problems:\n- " + "\n- ".join(problems[:10]) +
                 "\nAnswer again, with ONLY the corrected or missing entries.")
 
 
@@ -331,6 +346,10 @@ def _ids(value: Any, known: dict) -> list[str]:
 # =============================================================================
 # Claims to test
 # =============================================================================
+
+# A claim must say who it is about: these say only that it is somebody
+_NOT_NAMED = re.compile(r"(?i)\b(?:the|a|an)\s+(?:suspect|accused|culprit|offender|perpetrator)\b|^(?:he|she|they|him|her|them)\b")
+
 
 def check_claim(raw: dict, statements: dict[str, dict]) -> tuple[dict | None, str]:
     """(claim, "") or (None, what is wrong with it)."""
@@ -360,6 +379,13 @@ def check_claim(raw: dict, statements: dict[str, dict]) -> tuple[dict | None, st
         return None, f'{label}: the question must not say where to look ("{hint.group(0)}")'
     if re.match(r"(?i)why\b", question):
         return None, f"{label}: a why-question assumes the claim is true"
+    vague = _NOT_NAMED.search(text)
+    if vague:
+        named = sorted({p for i in ids for p in statements[i]["people"] if not re.match(r"(?i)unknown_", str(p))})
+        return None, (f'{label}: say who instead of "{vague.group(0)}"'
+                      + (f" - the statements name: {', '.join(named)}" if named else " - or say \"an unnamed person\""))
+    if re.match(r"(?i)when\b", question) and re.search(r"(?i)\bif anyone\b", question):
+        return None, f'{label}: a when-question asks "if ever", not "if anyone"'
     kind = str(raw.get("type") or "").strip().lower()
     return {"statement_ids": ids, "claim": text, "type": kind if kind in CLAIM_TYPES else "what", "question": question}, ""
 
@@ -387,6 +413,25 @@ def _finish_claim(claim: dict, statements: dict[str, dict], number: int) -> dict
         # not_tested | unresolved. "Nothing found" is not "contradicted".
         "status": "untested",
     }
+
+
+SAME_CLAIM = 92          # rapidfuzz token_sort_ratio (not token_set: a claim that only adds detail is not the same) at or above which two claims say the same thing
+
+
+def merge_repeats(claims: list[dict]) -> list[dict]:
+    """The same fact claimed twice (from two statements, or twice from one)
+    is one claim with both statements: the Critique asks about it once."""
+    from rapidfuzz import fuzz
+    out: list[dict] = []
+    for c in claims:
+        same = next((x for x in out if x["type"] == c["type"]
+                     and fuzz.token_sort_ratio(x["claim"].lower(), c["claim"].lower()) >= SAME_CLAIM), None)
+        if same is None:
+            out.append(c)
+            continue
+        same["statement_ids"] = list(dict.fromkeys(same["statement_ids"] + c["statement_ids"]))
+        note("case_brief", "claims", c["claim"][:100], "dropped", f'the same as "{same["claim"][:80]}": merged into it')
+    return out
 
 
 def build_claims(record: dict, llm) -> tuple[list[dict], dict]:
@@ -428,6 +473,7 @@ def build_claims(record: dict, llm) -> tuple[list[dict], dict]:
     claims += [{"statement_ids": [s["id"]], "claim": s["text"], "type": "what", "written_by": "fir_wording",
                 "question": "What, if anything, happened here, and who was involved?"} for s in left]
 
+    claims = merge_repeats(claims)
     order = {s["id"]: i for i, s in enumerate(listed)}
     claims.sort(key=lambda c: min(order[i] for i in c["statement_ids"]))
     finished = [_finish_claim(c, statements, n) for n, c in enumerate(claims, 1)]
@@ -470,8 +516,14 @@ def check_event_type(raw: dict, statements: dict[str, dict], private: set[str]) 
     if not ids:
         return None, f"{label}: no statement number from the list"
     parent = str(raw.get("kind_of") or "").strip().upper()
-    return {"name": name, "kind_of": parent if parent in GENERAL_EVENT_TYPES else "OTHER", "definition": definition,
-            "statement_ids": ids}, ""
+    parent = parent if parent in GENERAL_EVENT_TYPES else "OTHER"
+    # an exact kind of an act: only for statements whose act already IS that
+    # act ("the ticket shows ..." is not a kind of REPORT to the police)
+    fits = [i for i in ids if statements[i].get("event_type") == parent]
+    if not fits:
+        acts = ", ".join(f"{i} is {statements[i].get('event_type') or 'no act'}" for i in ids)
+        return None, f"{label}: it is a kind of {parent}, but none of its statements is a {parent} act ({acts})"
+    return {"name": name, "kind_of": parent, "definition": definition, "statement_ids": fits}, ""
 
 
 def build_event_types(record: dict, llm) -> tuple[list[dict], list[str]]:

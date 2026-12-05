@@ -61,6 +61,7 @@ class Mention:
     obs_ids: list = field(default_factory=list)
     name: str | None = None         # a real name, if the label is one
     stated_names: list = field(default_factory=list)
+    introduced_as: list = field(default_factory=list)   # [name, by whom]: another speaker named them
     contacts: list = field(default_factory=list)
     devices: list = field(default_factory=list)
     places: list = field(default_factory=list)
@@ -170,6 +171,7 @@ def build_mentions(observations: list[dict]) -> list[Mention]:
                         m.looks.append(str(look["appearance"]))
         for o in obs:
             m.stated_names += [o["self_identified_as"]] if o.get("self_identified_as") else []
+            m.introduced_as += [[o["introduced_as"], o.get("introduced_by") or ""]] if o.get("introduced_as") else []
             m.contacts += [c for c in (_contact(x) for x in [*(o.get("contact_ids") or []),
                                                               *((o.get("entity_contacts") or {}).get(label) or [])]) if c]
             m.devices += [o[k] for k in ("device_id", "camera_label") if o.get(k)]
@@ -197,6 +199,7 @@ def build_mentions(observations: list[dict]) -> list[Mention]:
         m.fir_only = all(o.get("fir_derived") for o in obs + [p[0] for p in passive])
         for k in ("stated_names", "contacts", "devices", "places", "capture", "looks", "co"):
             setattr(m, k, list(dict.fromkeys(getattr(m, k))))
+        m.introduced_as = [list(x) for x in dict.fromkeys(tuple(x) for x in m.introduced_as)]
         out.append(m)
     return out
 
@@ -221,6 +224,9 @@ def profile_text(members: list[Mention], limit_acts: int = 4) -> str:
     names = sorted({n for m in members for n in [m.name, *m.stated_names] if n})
     if names:
         lines.append(f"name: {', '.join(names)}")
+    introduced = sorted({f"{n} (by {by})" for m in members for n, by in m.introduced_as})
+    if introduced:
+        lines.append(f"introduced by another speaker as: {', '.join(introduced)}")
     when = [f"{_short_time(lo)}" + (f"-{_short_time(hi)[11:]}" if hi and hi != lo else "") + f" ({basis})"
             for m in members for lo, hi, basis in m.times[:3]]
     if when:
@@ -296,6 +302,20 @@ def clues(a: Mention, b: Mention) -> list[str]:
     names_b = {n.lower() for n in [b.name, *b.stated_names] if n}
     if names_a & names_b:
         out.append(f"same name: {', '.join(sorted(names_a & names_b))}")
+    else:
+        # speech-to-text splits and joins words ("CashLink" / "cash link",
+        # "Ravikumar" / "Ravi Kumar"): shown to the model, never joined by code
+        compact = lambda n: re.sub(r"[\s\-_.']", "", n)  # noqa: E731
+        alike = sorted({f"{x} / {y}" for x in names_a for y in names_b if len(compact(x)) >= 4 and compact(x) == compact(y)})
+        if alike:
+            # (not "same name ...": er_agent's code rule joins on that prefix)
+            out.append(f"one name written two ways: {', '.join(alike)} (moderate support)")
+    # another speaker's word for who someone is: a moderate clue, never decided by code
+    intro_a = {n.lower() for n, _ in a.introduced_as} | names_a
+    intro_b = {n.lower() for n, _ in b.introduced_as} | names_b
+    both = (intro_a & intro_b) - (names_a & names_b)
+    if both and (a.introduced_as or b.introduced_as):
+        out.append(f"introduced by another speaker under the same name: {', '.join(sorted(both))} (moderate support)")
     if a.voice and b.voice and len(a.voice) == len(b.voice):
         sim = sum(x * y for x, y in zip(a.voice, b.voice))
         secs = min(a.voice_sec or 0, b.voice_sec or 0)

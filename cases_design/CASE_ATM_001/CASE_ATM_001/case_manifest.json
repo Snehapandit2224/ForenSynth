@@ -1,0 +1,143 @@
+{
+  "case_id": "CASE_ATM_107",
+  "timezone": "+05:30",
+  "evidence": [
+    {
+      "evidence_id": "E1",
+      "modality": "fir",
+      "path": "fir.txt",
+      "source": "fir",
+      "written_time": "2026-11-21T12:40:00+05:30",
+      "note": "copy of the FIR from Indiranagar Police Station",
+      "sha256": "1b271ee15bb37104bfd88c0f131ffde4a8562ba0a97bebe6fa82d359eb39ec96"
+    },
+    {
+      "evidence_id": "E2",
+      "modality": "video",
+      "path": "video/door_0859.mp4",
+      "source": "cctv",
+      "device_id": "CAM_BLDG_07",
+      "capture_location": "Commercial building, 100 Feet Road, Indiranagar, Bengaluru - outside, about 3 m above the ATM booth door, facing down",
+      "start_time": "2026-11-20T08:59:00+05:30",
+      "clock_status": "unverified",
+      "clock_offset_sec": null,
+      "camera_view": "ATM booth door, the chair beside it and the footpath, seen from above",
+      "note": "copied from the building's DVR by the building manager",
+      "sha256": null
+    },
+    {
+      "evidence_id": "E3",
+      "modality": "video",
+      "path": "video/door_0917.mp4",
+      "source": "cctv",
+      "device_id": "CAM_BLDG_07",
+      "capture_location": "Commercial building, 100 Feet Road, Indiranagar, Bengaluru - outside, about 3 m above the ATM booth door, facing down",
+      "start_time": "2026-11-20T09:17:08+05:30",
+      "clock_status": "unverified",
+      "clock_offset_sec": null,
+      "camera_view": "ATM booth door, the chair beside it and the footpath, seen from above",
+      "note": "copied from the building's DVR by the building manager",
+      "sha256": null
+    },
+    {
+      "evidence_id": "E4",
+      "modality": "video",
+      "path": "video/shop_0919.mp4",
+      "source": "cctv",
+      "device_id": "SHOP_CAM_SSM_1",
+      "capture_location": "Pharmacy opposite the ATM booth, 100 Feet Road, Indiranagar - above the shop entrance, facing the street",
+      "start_time": "2026-11-20T09:19:55+05:30",
+      "clock_status": "verified",
+      "clock_offset_sec": 0,
+      "camera_view": "the shop's parking strip, the road and the ATM booth front across the road, about 30 m away",
+      "note": "shop DVR clock checked against a phone at collection",
+      "sha256": null
+    },
+    {
+      "evidence_id": "E5",
+      "modality": "text",
+      "path": "text/atm_journal_20nov.csv",
+      "source": "atm_journal",
+      "device_id": "ATM_DCB_IND_04",
+      "capture_location": "Deccan Cooperative Bank ATM booth, 100 Feet Road, Indiranagar, Bengaluru - inside",
+      "doc_type": "log",
+      "clock_status": "verified",
+      "clock_offset_sec": 0,
+      "note": "electronic journal exported by bank IT",
+      "sha256": "9f189eab7ad8913f09468e7b27da19f52ebc3a5d803a6ef446939cc878cf9e17"
+    },
+    {
+      "evidence_id": "E6",
+      "modality": "text",
+      "path": "text/safe_lock_audit.csv",
+      "source": "lock_audit",
+      "device_id": "LOCK_DCB_IND_04",
+      "capture_location": "Deccan Cooperative Bank ATM booth, 100 Feet Road, Indiranagar, Bengaluru - inside, cash chest",
+      "doc_type": "log",
+      "clock_status": "verified",
+      "clock_offset_sec": 0,
+      "note": "downloaded from the lock's audit port by the bank",
+      "sha256": "9138dc77afd407a2bef84b51838056732848f38f28c794d37c8ea586c9b9aec7"
+    },
+    {
+      "evidence_id": "E7",
+      "modality": "text",
+      "path": "text/ticket_01.txt",
+      "source": "ticket_system",
+      "device_id": "CASHLINK_TICKETS",
+      "doc_type": "log",
+      "written_time": "2026-11-21T10:40:00+05:30",
+      "clock_status": "verified",
+      "clock_offset_sec": 0,
+      "note": "printout of one service ticket",
+      "sha256": "1dadb87c09a72aa219a6849199d8417609bb745a39cbdd957cf4dd17fac6a027"
+    },
+    {
+      "evidence_id": "E8",
+      "modality": "text",
+      "path": "text/phone_extract_01.txt",
+      "source": "phone_extraction",
+      "device_id": "PHONE_+919886041730",
+      "doc_type": "police_note",
+      "written_time": "2026-11-24T13:00:00+05:30",
+      "clock_status": "verified",
+      "clock_offset_sec": 0,
+      "note": "logical extraction: call log 19-20/11 and one WhatsApp chat",
+      "sha256": "9b8efe487f11f48fcd846e8b7bc19ab0b2f66c6a86d9576e15857ba4c1a68ee9"
+    },
+    {
+      "evidence_id": "E9",
+      "modality": "text",
+      "path": "text/clinic_slip_01.txt",
+      "source": "medical_record",
+      "doc_type": "letter",
+      "written_time": "2026-11-20T09:05:00+05:30",
+      "note": "copy handed to police on 24/11/2026",
+      "sha256": "797a93d62b8395b34d12b978efe6e482570fad57b10b2ff6adfc60ab56e77171"
+    },
+    {
+      "evidence_id": "E10",
+      "modality": "audio",
+      "path": "audio/interview_01.wav",
+      "source": "interview",
+      "device_id": "POLICE_REC_INDIRANAGAR",
+      "capture_location": "Indiranagar Police Station, interview room",
+      "start_time": "2026-11-23T14:00:00+05:30",
+      "clock_status": "verified",
+      "clock_offset_sec": 0,
+      "recording_type": "interview",
+      "language": "en",
+      "sha256": null
+    },
+    {
+      "evidence_id": "E11",
+      "modality": "text",
+      "path": "text/cashlink_letter_01.txt",
+      "source": "letter",
+      "doc_type": "letter",
+      "written_time": "2026-11-25T16:00:00+05:30",
+      "note": "reply to a police letter dated 24/11/2026",
+      "sha256": "717cc8381900f440a6983a7ad561b30f482d09780deeef95d7365033db265786"
+    }
+  ]
+}

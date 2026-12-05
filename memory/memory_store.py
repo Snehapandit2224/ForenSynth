@@ -167,6 +167,7 @@ CREATE TABLE IF NOT EXISTS fir_records (
     anchors_json TEXT NOT NULL, claims_json TEXT NOT NULL,
     dropped_json TEXT DEFAULT '[]', raw_text TEXT NOT NULL,
     extractor TEXT DEFAULT '', source_file TEXT DEFAULT '',
+    record_json TEXT DEFAULT '{}',
     created_at TEXT DEFAULT (datetime('now')),
     UNIQUE(fir_id)
 );
@@ -278,9 +279,16 @@ class ForenSynthMemory:
         rows = self._query(sql, params)
         return rows[0] if rows else None
 
+    # columns added after a table was first created: a database made before
+    # them gets them when it is opened
+    _ADDED_COLUMNS = (("fir_records", "record_json", "TEXT DEFAULT '{}'"),)
+
     def _init_schema(self) -> None:
         with self._conn() as con:
             con.executescript(_SCHEMA)
+            for table, column, kind in self._ADDED_COLUMNS:
+                if column not in {r[1] for r in con.execute(f"PRAGMA table_info({table})")}:
+                    con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
     # ── Generator ──────────────────────────────────────────────────────────────
     def save_case(self, case: Dict[str, Any]) -> bool:
@@ -367,9 +375,10 @@ class ForenSynthMemory:
             con.execute("""
                 INSERT INTO fir_records (case_id,fir_id,fir_number,police_station,date_of_report,
                     informant,offence,incident_location,incident_start,incident_end,
-                    anchors_json,claims_json,dropped_json,raw_text,extractor,source_file)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    anchors_json,claims_json,dropped_json,raw_text,extractor,source_file,record_json)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(fir_id) DO UPDATE SET
+                    record_json=excluded.record_json,
                     fir_number=excluded.fir_number, police_station=excluded.police_station,
                     date_of_report=excluded.date_of_report, informant=excluded.informant,
                     offence=excluded.offence, incident_location=excluded.incident_location,
@@ -383,7 +392,9 @@ class ForenSynthMemory:
                   str((a.get("informant") or {}).get("name") or ""), str(val(c.get("offence"))),
                   str(val(c.get("incident_location"))), it.get("start") or "", it.get("end") or "",
                   _j(a), _j(c), _j(record.get("dropped", [])), record.get("raw_text", ""),
-                  record.get("extractor", ""), record.get("source_file", "")))
+                  record.get("extractor", ""), record.get("source_file", ""),
+                  # the whole record: people, statements, status and warnings too
+                  _j({k: v for k, v in record.items() if k != "raw_text"})))
             con.execute("""
                 INSERT INTO cases (case_id,domain,template,crime_type,location,description,fir_json,pipeline_status)
                 VALUES (?,'FIR','FIR_Intake',?,?,?,?,'fir_registered')
@@ -405,6 +416,9 @@ class ForenSynthMemory:
             return None
         for k in ("anchors_json", "claims_json", "dropped_json"):
             row[k[:-5]] = _load(row.pop(k))
+        whole = _load(row.pop("record_json", None) or "{}") or {}
+        for k in ("people", "statements", "status", "warnings", "sentences_verbatim", "sentences_without_statement"):
+            row.setdefault(k, whole.get(k))
         return row
 
     # ── Entity Resolution ──────────────────────────────────────────────────────

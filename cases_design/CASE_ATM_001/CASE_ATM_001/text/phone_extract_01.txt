@@ -1,0 +1,25 @@
+INDIRANAGAR POLICE STATION, BENGALURU
+Cr. No. 0517/2026 - Mobile phone extraction note
+
+Device:        Samsung Galaxy A34, black
+Number:        +91 98860 41730
+Handed over:   24/11/2026 11:00, by the phone's owner, voluntarily
+Extracted:     24/11/2026 12:15 to 13:00, logical extraction
+Scope:         Call log 19/11/2026 to 20/11/2026; one WhatsApp chat named "CashLink Dispatch"
+
+A. CALL LOG (19/11/2026 - 20/11/2026)
+
+Date        Time      Direction  Number              Saved as             Duration
+19/11/2026  09:12:40  Incoming   +91 80 4110 2200    CashLink Dispatch    00:01:05
+19/11/2026  16:07:22  Incoming   +91 80 4110 2200    CashLink Dispatch    00:00:48
+19/11/2026  20:02:14  Outgoing   +91 97411 58264     Arjun CL             00:04:12
+19/11/2026  21:30:05  Outgoing   +91 98860 11204     Home                 00:02:37
+20/11/2026  08:52:31  Outgoing   +91 80 2535 7781    Sri Lakshmi Clinic   00:00:35
+
+B. WHATSAPP CHAT "CashLink Dispatch" (+91 80 4110 2200), exported as text
+
+[20/11/2026, 07:30:12] Suresh Naidu: Sir good morning. Fever 102 since night, cannot attend CL-88213 IND_04 9am today. Will do Monday first thing. Pls inform bank.
+[20/11/2026, 08:41:05] CashLink Dispatch: ok noted
+
+Extraction done in the presence of the owner. Hash of the extraction file kept on record.
+(signed) Head Constable 2231
