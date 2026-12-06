@@ -1,0 +1,286 @@
+{
+  "case_id": "CASE_ATM_BLR",
+  "updated_utc": "2026-12-06T15:47:59.359756+00:00",
+  "model": "gemini:gemini-3.8-flash@2.0fps:agent-v4",
+  "clips": [
+    {
+      "evidence_id": "E1",
+      "clip": "atm_cctv.mp4",
+      "model": "gemini:gemini-3.8-flash@2.0fps:agent-v4",
+      "cached": false,
+      "quality": {
+        "score": 0.174,
+        "usable": true,
+        "sharpness": 0.034,
+        "noise": 1.0,
+        "flicker": 0.875,
+        "brightness": 1.0,
+        "width": 640,
+        "height": 480,
+        "fps": 29.97002997002997,
+        "duration": 75.567891
+      },
+      "verified_clock_at_first_frame": "2013-11-19T07:09:50",
+      "ocr_clock": {
+        "corner": "top-left",
+        "engines": [
+          "paddleocr",
+          "tesseract"
+        ],
+        "engine": "paddleocr",
+        "date_order": "MDY",
+        "samples": 8,
+        "readings": [
+          {
+            "t": 11.15,
+            "clock": "2013-11-19T07:10:01"
+          },
+          {
+            "t": 21.81,
+            "clock": "2013-11-19T07:10:12"
+          },
+          {
+            "t": 43.11,
+            "clock": "2013-11-19T07:10:33"
+          },
+          {
+            "t": 53.76,
+            "clock": "2013-11-19T07:10:41"
+          }
+        ],
+        "status": "consistent",
+        "clock_at_first_frame": "2013-11-19T07:09:50"
+      },
+      "tool_calls": 0,
+      "api_calls": 1,
+      "unresolved_checks": [],
+      "agent_trace": [
+        {
+          "step": 0,
+          "call": 1,
+          "thought": "",
+          "final": true,
+          "issues": []
+        }
+      ],
+      "final_answer": {
+        "overlay_camera_label": null,
+        "overlay_timestamp_first": "2013-11-19 07:09:50",
+        "clock_verified": true,
+        "clock_note": "VERIFIED by OCR; timestamp appears in top-left corner during ATM booth footage.",
+        "footage_issue": null,
+        "image_quality": 0.6,
+        "people": [
+          {
+            "id": "A",
+            "identifiable": true,
+            "face_seen": true,
+            "attributes": {
+              "headwear": "maroon head covering / scarf",
+              "face_covering": "not present",
+              "hair": "can't tell",
+              "upper_clothing": "light-colored long-sleeve jacket or sweater over red and white outfit",
+              "lower_clothing": "red skirt or dress over bare legs or light stockings",
+              "footwear": "dark sandals",
+              "bag_or_object": "dark shoulder bag / purse",
+              "build": "medium",
+              "vehicle": "not present"
+            },
+            "may_be_same_as": null,
+            "appearance_changes": [],
+            "ref_time": 8,
+            "bbox": [
+              0.43,
+              0.11,
+              0.28,
+              0.6
+            ]
+          },
+          {
+            "id": "B",
+            "identifiable": true,
+            "face_seen": true,
+            "attributes": {
+              "headwear": "not present",
+              "face_covering": "not present",
+              "hair": "short dark hair",
+              "upper_clothing": "blue and white vertically striped short-sleeve button-down shirt",
+              "lower_clothing": "light-colored trousers",
+              "footwear": "dark shoes",
+              "bag_or_object": "green/grey backpack and large blade/machete",
+              "build": "medium",
+              "vehicle": "not present"
+            },
+            "may_be_same_as": null,
+            "appearance_changes": [],
+            "ref_time": 65,
+            "bbox": [
+              0.32,
+              0.07,
+              0.35,
+              0.88
+            ]
+          }
+        ],
+        "events": [
+          {
+            "actors": [
+              "A"
+            ],
+            "directed_at": [],
+            "present": [],
+            "others": [],
+            "what": "A enters the ATM booth carrying a bag and approaches the ATM machine.",
+            "event_type": "ENTER",
+            "start": "00:03",
+            "end": "00:07",
+            "certainty": 1,
+            "visibility": 0.8,
+            "cannot_see": null
+          },
+          {
+            "actors": [
+              "A"
+            ],
+            "directed_at": [],
+            "present": [],
+            "others": [],
+            "what": "A stands in front of the ATM machine and searches through her bag.",
+            "event_type": "USE",
+            "start": "00:07",
+            "end": "00:16",
+            "certainty": 0.95,
+            "visibility": 0.8,
+            "cannot_see": "what is inside A's bag"
+          },
+          {
+            "actors": [
+              "B"
+            ],
+            "directed_at": [],
+            "present": [
+              "A"
+            ],
+            "others": [
+              "A"
+            ],
+            "what": "B enters through the glass door, pulls down the rolling shutter to close the entrance, and confronts A.",
+            "event_type": "ENTER",
+            "start": "00:16",
+            "end": "00:23",
+            "certainty": 0.95,
+            "visibility": 0.75,
+            "cannot_see": null
+          },
+          {
+            "actors": [
+              "B"
+            ],
+            "directed_at": [
+              "A"
+            ],
+            "present": [],
+            "others": [
+              "A"
+            ],
+            "what": "B grabs A and pushes her against the wall.",
+            "event_type": "ATTACK",
+            "start": "00:26",
+            "end": "00:32",
+            "certainty": 0.95,
+            "visibility": 0.75,
+            "cannot_see": null
+          },
+          {
+            "actors": [
+              "B"
+            ],
+            "directed_at": [
+              "A"
+            ],
+            "present": [],
+            "others": [
+              "A"
+            ],
+            "what": "B opens his backpack while standing in front of A.",
+            "event_type": "USE",
+            "start": "00:33",
+            "end": "00:46",
+            "certainty": 0.9,
+            "visibility": 0.75,
+            "cannot_see": "what B is retrieving initially"
+          },
+          {
+            "actors": [
+              "B"
+            ],
+            "directed_at": [
+              "A"
+            ],
+            "present": [],
+            "others": [
+              "A"
+            ],
+            "what": "B takes out a long knife or cleaver from his backpack and brandishes it at A.",
+            "event_type": "ATTACK",
+            "start": "00:46",
+            "end": "00:54",
+            "certainty": 0.95,
+            "visibility": 0.75,
+            "cannot_see": null
+          },
+          {
+            "actors": [
+              "B"
+            ],
+            "directed_at": [],
+            "present": [
+              "A"
+            ],
+            "others": [
+              "A"
+            ],
+            "what": "B bends down near the floor next to A and the ATM counter.",
+            "event_type": "MOVE",
+            "start": "00:55",
+            "end": "01:02",
+            "certainty": 0.9,
+            "visibility": 0.7,
+            "cannot_see": "what B is doing on the ground"
+          },
+          {
+            "actors": [
+              "B"
+            ],
+            "directed_at": [
+              "A"
+            ],
+            "present": [],
+            "others": [
+              "A"
+            ],
+            "what": "B stands up holding the large blade in one hand and gestures towards A.",
+            "event_type": "ATTACK",
+            "start": "01:03",
+            "end": "01:15",
+            "certainty": 0.95,
+            "visibility": 0.75,
+            "cannot_see": null
+          }
+        ],
+        "background": []
+      },
+      "obs_ids": [
+        "E1_V1",
+        "E1_V2",
+        "E1_V3",
+        "E1_V4",
+        "E1_V5",
+        "E1_V6",
+        "E1_V7",
+        "E1_V8"
+      ],
+      "flags": []
+    }
+  ]
+}

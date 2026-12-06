@@ -1,0 +1,20 @@
+{
+  "case_id": "CASE_ATM_BLR",
+  "timezone": "+05:30",
+  "evidence": [
+    {
+      "evidence_id": "E1",
+      "modality": "video",
+      "path": "video/atm_cctv.mp4",
+      "source": "cctv",
+      "device_id": null,
+      "capture_location": "ATM booth, Bengaluru - exact address not known",
+      "start_time": null,
+      "clock_status": "unverified",
+      "clock_offset_sec": null,
+      "camera_view": "inside the ATM booth",
+      "note": "news broadcast copy of the CCTV footage ('Bangalore: Woman attacked and looted inside ATM, crime caught on CCTV'); may include news overlays or edits",
+      "sha256": "cdecc7d0311277bab9a694d9e9624e823f680010ea018d8bece88e6c0ee0c7d1"
+    }
+  ]
+}
