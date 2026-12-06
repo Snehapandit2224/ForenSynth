@@ -68,7 +68,8 @@ def main() -> None:
               "dotenv": ".env keys", "fpdf": "the PDF report", "whisper": "audio transcription", "librosa": "audio",
               "soundfile": "audio", "torch": "Whisper, speaker separation", "PIL": "video frames"}
     optional = {"pyannote.audio": "speaker separation (else one label per recording)", "imageio_ffmpeg": "a bundled ffmpeg",
-                "google.genai": "the video agent (Gemini)", "pytesseract": "reading burned-in clocks (else the model reads them)",
+                "google.genai": "the video agent (Gemini)", "paddleocr": "reading burned-in clocks (best; else Tesseract, else the model)",
+                "pytesseract": "reading burned-in clocks (fallback when PaddleOCR is missing)",
                 "spacy": "names in model-free text reading"}
     for mod, why in needed.items():
         say("OK" if importlib.util.find_spec(mod) else "MISSING", mod, why)
@@ -109,7 +110,7 @@ def main() -> None:
     ff = shutil.which("ffmpeg")
     say("OK" if ff and shutil.which("ffprobe") else "WARN", "ffmpeg and ffprobe on PATH",
         "" if ff else "the video agent needs them on PATH; the reconstruction can use the bundled one")
-    say("OK" if shutil.which("tesseract") else "WARN", "tesseract", "optional")
+    say("OK" if shutil.which("tesseract") else "WARN", "tesseract", "optional: fallback clock reader when PaddleOCR is missing")
 
     print("\nGPU and disk")
     smi = shutil.which("nvidia-smi")

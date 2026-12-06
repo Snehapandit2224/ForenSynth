@@ -17,7 +17,7 @@ kind of case.
 A clip costs at most three model requests. Answers are cached per clip, prompt and model.
 
 ```bash
-pip install -r requirements.txt     # also needs ffmpeg + ffprobe on PATH; Tesseract is optional
+pip install -r requirements.txt     # also needs ffmpeg + ffprobe on PATH; PaddleOCR (else Tesseract) reads the clock
 # GEMINI_API_KEY in the project's .env
 python -m video_agent.run --case-id CASE_1 --manifest path/to/case_manifest.json
 python run_clip.py path/to/case_manifest.json E3

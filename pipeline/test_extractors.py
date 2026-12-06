@@ -332,6 +332,41 @@ def test_the_clock_at_the_first_frame_is_not_a_second_late():
     assert first_frame_clock(pts) == (t0, 3)
 
 
+def test_a_dvr_clock_is_read_in_every_common_date_order():
+    from video_agent.tools import parse_clock
+    assert parse_clock("2013-11-19 07:10:12") == ("2013-11-19 07:10:12", "YMD")
+    # month first with a weekday between date and time, as on many DVRs (and OCR spacing around the colons)
+    assert parse_clock("11-19-2013 Tue 07:10:12") == ("2013-11-19 07:10:12", "MDY")
+    assert parse_clock("11-19-2013 Tue  07 :10:12") == ("2013-11-19 07:10:12", "MDY")
+    assert parse_clock("19/11/2013 Mardi 07.10.12") == ("2013-11-19 07:10:12", "DMY")
+    clock, order = parse_clock("05-06-2024 Wed 09:00:00")      # either could be the month: day first, and said so
+    assert clock == "2024-06-05 09:00:00" and order.startswith("DMY (assumed")
+
+
+def test_an_impossible_or_partial_clock_reading_is_refused():
+    from video_agent.tools import parse_clock
+    for text in ("11-19-2013 Tue 67:10:33", "11-19-2013 Tue 07:10:1", "11-19-2013 Tue", "13-13-2013 07:10:12", "", None):
+        assert parse_clock(text) == (None, None), text
+
+
+def test_the_clock_is_found_after_an_opening_without_one():
+    """A clip opening on a news intro: the corner is looked for at later moments, and the clock is verified."""
+    from video_agent import tools as VT
+    start = datetime(2013, 11, 19, 7, 9, 50)
+    t = VT.ClipTools.__new__(VT.ClipTools)
+    t.duration, t.engines, t.ocr, t.verified_clock = 75.0, ["paddleocr"], True, None
+
+    def read(corner, at, tag):                                  # the clock is top-left, from 3 s on
+        if corner != "top-left" or at < 3:
+            return None, None, None
+        return (start + timedelta(seconds=int(at))).strftime("%Y-%m-%d %H:%M:%S"), "MDY", "paddleocr"
+    t._ocr_clock_at = read
+    out = t.ocr_clock()
+    assert out["status"] == "consistent" and out["corner"] == "top-left"
+    assert out["clock_at_first_frame"] == start.isoformat() and t.verified_clock == start
+    assert out["engine"] == "paddleocr" and out["date_order"] == "MDY"
+
+
 def test_a_face_never_seen_says_nothing_about_a_face_covering():
     people = [{"id": "A", "identifiable": True, "face_seen": False, "attributes": {"face_covering": "not present", "headwear": "cap"}},
               {"id": "B", "identifiable": True, "face_seen": True, "attributes": {"face_covering": "not present"}}]

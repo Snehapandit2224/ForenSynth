@@ -1,10 +1,10 @@
 """
 Tools the agent can call while analysing a clip. Every tool runs locally (ffmpeg, Pillow,
-optional Tesseract OCR) and returns text plus, where useful, images or a video segment that are
-sent back to the model.
+optional OCR: PaddleOCR, else Tesseract) and returns text plus, where useful, images or a video
+segment that are sent back to the model.
 
   crop_overlay   enlarged crops of a corner of the frame (where the clock / camera label is),
-                 at chosen times, with OCR text when Tesseract is installed
+                 at chosen times, with OCR text when an OCR engine is installed
   check_clock    deterministic: do clock readings at different times tick in step with the video?
                  If yes, records the clock time at the first frame (used for timestamps)
   get_frames     full frames, or a crop of them, at chosen times
@@ -15,20 +15,21 @@ batch as the other tools was written before their results came back, so that too
 """
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
 import tempfile
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from PIL import Image, ImageFilter, ImageOps
 
 from . import config as C
 
-CORNERS = {   # (x, y, w, h) as fractions of the frame
-    "top-left": (0.0, 0.0, 0.55, 0.14), "top-right": (0.45, 0.0, 0.55, 0.14),
-    "bottom-left": (0.0, 0.86, 0.55, 0.14), "bottom-right": (0.45, 0.86, 0.55, 0.14),
+CORNERS = {   # (x, y, w, h) as fractions of the frame; 0.70 wide: a full date + weekday + time runs past half
+    "top-left": (0.0, 0.0, 0.70, 0.14), "top-right": (0.30, 0.0, 0.70, 0.14),
+    "bottom-left": (0.0, 0.86, 0.70, 0.14), "bottom-right": (0.30, 0.86, 0.70, 0.14),
 }
 
 TOOL_SPECS = {
@@ -65,10 +66,96 @@ def crop_frac(img, box):
     return img.crop((int(x * W), int(y * H), max(int(x * W) + 2, int((x + w) * W)), max(int(y * H) + 2, int((y + h) * H))))
 
 
-def ocr_overlay(img):
+# ---------------------------------------------------------------- reading a burned-in clock
+# Date first, then up to ~10 non-digits (a weekday such as " Tue "), then the time. The date is year-first
+# (2013-11-19) or year-last (11-19-2013 / 19-11-2013).
+_TIME = r"(\d{1,2})\s*[:.]\s*(\d{2})\s*[:.]\s*(\d{2})"
+CLOCK_YMD = re.compile(r"(\d{4})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})\D{1,10}?" + _TIME)
+CLOCK_XXY = re.compile(r"(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{4})\D{1,10}?" + _TIME)
+# bumped when the clock reading changes, so cached OCR results from an older version are not reused
+OCR_VERSION = "ocr2"
+# A year-last date whose first two numbers could both be the month (05-06-2024) is read day-first, as parse_ts
+# in agent.py does; the reading says so ("date_order").
+AMBIGUOUS_DATE_ORDER = "DMY"
+
+
+def parse_clock(text):
+    """(\"YYYY-MM-DD HH:MM:SS\", date_order) from OCR text, or (None, None). Impossible values are refused."""
+    text = text or ""
+    for rx, kind in ((CLOCK_YMD, "YMD"), (CLOCK_XXY, "XXY")):
+        for m in rx.finditer(text):
+            g = [int(v) for v in m.groups()]
+            if kind == "YMD":
+                candidates = [("YMD", g[0], g[1], g[2])]
+            else:
+                a, b, year = g[0], g[1], g[2]
+                if a > 12:
+                    candidates = [("DMY", year, b, a)]
+                elif b > 12:
+                    candidates = [("MDY", year, a, b)]
+                else:
+                    order = AMBIGUOUS_DATE_ORDER
+                    candidates = [(order + " (assumed: day and month both <= 12)",
+                                   year, *((b, a) if order == "DMY" else (a, b)))]
+            for order, y, mo, d in candidates:
+                try:
+                    ts = datetime(y, mo, d, g[3], g[4], g[5])
+                except ValueError:
+                    continue
+                return ts.strftime("%Y-%m-%d %H:%M:%S"), order
+    return None, None
+
+
+_PADDLE = None          # the PaddleOCR reader, made once per process (loading its models takes seconds)
+
+
+def _paddle():
+    """PaddleOCR's reader, or None when PaddleOCR is not installed or will not start."""
+    global _PADDLE
+    if _PADDLE is None:
+        try:
+            os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
+            from paddleocr import PaddleOCR
+            # enable_mkldnn=False: PaddlePaddle 3.3's oneDNN path fails on Windows CPUs (NotImplementedError,
+            # ConvertPirAttribute2RuntimeAttribute) on every image
+            _PADDLE = PaddleOCR(use_doc_orientation_classify=False, use_doc_unwarping=False,
+                                use_textline_orientation=False, enable_mkldnn=False)
+        except Exception:
+            _PADDLE = False
+    return _PADDLE or None
+
+
+def _tesseract_ok():
+    if shutil.which("tesseract") is None:
+        return False
+    try:
+        import pytesseract  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def ocr_engines():
+    """The installed OCR engines, best first. PaddleOCR reads small, blurry DVR clocks far better than Tesseract."""
+    return [name for name, ok in (("paddleocr", _paddle), ("tesseract", _tesseract_ok)) if ok()]
+
+
+def ocr_paddle(img):
+    """PaddleOCR on an overlay crop (2x up, nothing else: it handles the background itself); lines left to right."""
+    import numpy as np
+    big = img.resize((img.width * 2, img.height * 2), Image.LANCZOS)
+    found = []
+    for res in _paddle().predict(np.asarray(big.convert("RGB"))[:, :, ::-1].copy()):    # PaddleOCR wants BGR
+        texts, boxes = list(res["rec_texts"]), list(res["rec_boxes"])
+        found += [(int(b[1]) // 20, int(b[0]), t) for t, b in zip(texts, boxes)]
+    return " ".join(t for _, _, t in sorted(found))
+
+
+def ocr_tesseract(img):
     """Tesseract on an overlay crop: try a few binarisations / layouts, keep the first that parses."""
     import numpy as np
     import pytesseract
+    img = img.resize((img.width * 3, img.height * 3), Image.LANCZOS).filter(ImageFilter.SHARPEN)
     g = np.asarray(ImageOps.grayscale(img), dtype=np.float32)
     best = ""
     for invert_dark_text in (False, True):
@@ -77,13 +164,26 @@ def ocr_overlay(img):
             b = Image.fromarray(np.where(mask, 0, 255).astype("uint8"))
             for psm in (6, 11):
                 txt = " ".join(pytesseract.image_to_string(b, config=f"--psm {psm}").split())
-                if CLOCK_RE.search(txt):
+                if parse_clock(txt)[0]:
                     return txt
                 best = best or txt
     return best
 
 
-CLOCK_RE = re.compile(r"(\d{4})[-/.](\d{2})[-/.](\d{2})\D{1,3}(\d{2})[:.](\d{2})[:.](\d{2})")
+def ocr_overlay(img, engines=None):
+    """(text, engine) for an overlay crop at its own size: each engine in turn until one gives a clock."""
+    engines = ocr_engines() if engines is None else engines
+    readers = {"paddleocr": ocr_paddle, "tesseract": ocr_tesseract}
+    best = ("", None)
+    for name in engines:
+        try:
+            txt = readers[name](img)
+        except Exception as e:  # one engine failing must not stop the other
+            txt = f"<{name} error: {type(e).__name__}>"
+        if parse_clock(txt)[0]:
+            return txt, name
+        best = best if best[0] else (txt, name)
+    return best
 
 
 def first_frame_clock(pts, slack=0.3):
@@ -121,25 +221,25 @@ class ClipTools:
         self.verified_clock = None          # set only by ocr_clock or check_clock
         self.ocr_status = None              # result of ocr_clock: consistent / frozen / unclear
         self.calls = []
-        self.ocr = shutil.which("tesseract") is not None
-        if self.ocr:
-            try:
-                import pytesseract  # noqa: F401
-            except ImportError:
-                self.ocr = False
+        self.engines = ocr_engines()        # PaddleOCR first, Tesseract as the fallback
+        self.ocr = bool(self.engines)
 
     def close(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     # ------------------------------------------------------------ clock check by OCR (no model)
     def _ocr_clock_at(self, corner, t, tag):
+        """(clock reading "YYYY-MM-DD HH:MM:SS" or None, date order, engine) at t seconds."""
         img = crop_frac(ffmpeg_frame(self.clip, self._t(t), self.tmp / f"oc_{tag}.png"), CORNERS[corner])
-        big = img.resize((img.width * 3, img.height * 3), Image.LANCZOS).filter(ImageFilter.SHARPEN)
-        m = CLOCK_RE.search(ocr_overlay(big))
-        return f"{m.group(1)}-{m.group(2)}-{m.group(3)} {m.group(4)}:{m.group(5)}:{m.group(6)}" if m else None
+        txt, engine = ocr_overlay(img, self.engines)
+        clock, order = parse_clock(txt)
+        return clock, order, engine
 
-    def ocr_clock(self, n=4):
+    def ocr_clock(self, n=8):
         """Read the burned-in clock with OCR at n times across the clip, before the model is asked.
+
+        The corner is looked for at several moments, not only the first: a clip can open on something without
+        the clock (a news intro, a title card, a black frame).
 
         consistent  most readings put the first frame at the same clock time (within 1.5 s): the clock is
                     verified here, independently of the model's own reading of it
@@ -151,15 +251,32 @@ class ClipTools:
             return {"status": "unclear", "note": "OCR not available" if not self.ocr else "clip too short"}
         t0 = min(0.5, self.duration / 4)
         order = sorted(CORNERS, key=lambda c: c != ClipTools.last_clock_corner)   # last hit first: faster
-        corner = next((c for c in order if self._ocr_clock_at(c, t0, f"{c}_0")), None)
+        probes = [t0] + [self.duration * f for f in (0.15, 0.4, 0.7)]
+        corner, found = None, None
+        for k, tp in enumerate(probes):
+            for c in order:
+                clock, date_order, engine = self._ocr_clock_at(c, tp, f"{c}_p{k}")
+                if clock:
+                    corner, found = c, (tp, clock, date_order, engine)
+                    break
+            if corner:
+                break
         if corner:
             ClipTools.last_clock_corner = corner
         if corner is None:
-            return {"status": "unclear", "note": "OCR found no clock in any corner"}
+            return {"status": "unclear", "engines": self.engines,
+                    "note": f"OCR found no clock in any corner at {', '.join(f'{p:.1f}' for p in probes)} s"}
         times = [t0 + i * (self.duration - 2 * t0) / (n - 1) for i in range(n)]
-        pts = [(t, parse_ts(self._ocr_clock_at(corner, t, f"{corner}_{i}"))) for i, t in enumerate(times)]
+        reads = [(t, *self._ocr_clock_at(corner, t, f"{corner}_{i}")) for i, t in enumerate(times)]
+        if all(abs(found[0] - t) > 0.25 for t in times):       # the reading that found the corner counts too,
+            reads.append(found)                                # once (t0 is both a probe and a sample)
+        reads = sorted((r for r in reads if r[1]), key=lambda r: r[0])
+        pts = [(t, parse_ts(clock)) for t, clock, _, _ in reads]
         pts = [(t, ts) for t, ts in pts if ts is not None]
-        out = {"corner": corner, "readings": [{"t": round(t, 2), "clock": ts.isoformat()} for t, ts in pts]}
+        out = {"corner": corner, "engines": self.engines,
+               "engine": max({r[3] for r in reads}, key=[r[3] for r in reads].count),
+               "date_order": found[2], "samples": n,
+               "readings": [{"t": round(t, 2), "clock": ts.isoformat()} for t, ts in pts]}
         if len(pts) >= 2 and len({ts for _, ts in pts}) == 1 and pts[-1][0] - pts[0][0] >= 2:
             return {**out, "status": "frozen", "note": "the clock shows the same time all through the clip"}
         start, votes = first_frame_clock(pts)
@@ -193,10 +310,9 @@ class ClipTools:
             images.append(jpeg(big, 1400))
             line = f"t={t:.1f}s"
             if self.ocr:
-                txt = ocr_overlay(big)
-                m = CLOCK_RE.search(txt)
-                line += f"  OCR: {txt!r}" + (f"  parsed: {m.group(1)}-{m.group(2)}-{m.group(3)} "
-                                             f"{m.group(4)}:{m.group(5)}:{m.group(6)}" if m else "  parsed: none")
+                txt, engine = ocr_overlay(img, self.engines)
+                clock, _ = parse_clock(txt)
+                line += f"  OCR ({engine}): {txt!r}  parsed: {clock or 'none'}"
             lines.append(line)
         note = "" if self.ocr else " (OCR not installed: read the crops yourself)"
         return {"text": f"Enlarged {corner} crops{note}:\n" + "\n".join(lines), "images": images}

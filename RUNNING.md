@@ -40,7 +40,7 @@ The video agent needs **all three**:
 - `.venv\Scripts\python.exe -m pip install google-genai`
 - `GEMINI_API_KEY=...` in `.env`
 
-Optional: Tesseract (`winget install UB-Mannheim.TesseractOCR`) lets the agent read burned-in clocks itself.
+Recommended: PaddleOCR (`.venv\Scripts\python.exe -m pip install paddleocr paddlepaddle`, about 100 MB of models on first use) lets the agent read and verify burned-in clocks itself, with no model call. Tesseract (`winget install UB-Mannheim.TesseractOCR`) is the fallback when PaddleOCR is missing; it misreads small, blurry DVR clocks.
 
 ### 4. Ollama settings (keep one model at a time)
 

@@ -3,3 +3,5 @@ numpy>=1.24
 Pillow>=10.0
 python-dotenv>=1.0
 pytesseract>=0.3   # optional: needs the Tesseract program installed
+paddleocr>=3.0    # optional, recommended: reads burned-in CCTV clocks (needs paddlepaddle)
+paddlepaddle>=3.0

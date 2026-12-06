@@ -24,7 +24,7 @@ from .backends import BACKENDS
 from .loop import MAX_API_CALLS, run_loop
 from .prompt import SYSTEM, build_user_prompt
 from .quality import measure
-from .tools import ClipTools, crop_frac, ffmpeg_frame
+from .tools import OCR_VERSION, ClipTools, crop_frac, ffmpeg_frame
 
 CLOCK_CONFLICT_SEC = 60      # overlay and manifest further apart than this: both are reported
 
@@ -270,7 +270,8 @@ class VideoAgent:
 
     def _ocr_clock(self, tools, clip_hash):
         """tools.ocr_clock(), cached per clip (OCR takes ~15 s a clip); sets the tools' clock state."""
-        path = self.cache_dir / f"ocr_{clip_hash}.json"
+        # the engines are in the name: a result cached before PaddleOCR was installed is not reused after
+        path = self.cache_dir / f"ocr_{clip_hash}_{OCR_VERSION}_{'-'.join(tools.engines) or 'none'}.json"
         clock = json.loads(path.read_text(encoding="utf-8")) if self.use_cache and path.exists() else None
         if clock is None:
             clock = tools.ocr_clock()
