@@ -207,7 +207,11 @@ def case_brief_node(state: ForenSynthState) -> Dict[str, Any]:
     record = state.get("fir_record")
     try:
         if record:
-            llm = brief.OllamaJSON(enabled=state.get("local_llm", True))
+            # the same choice as every analysis agent: its routed model (Gemini) with LLM_ROUTING=cloud, else the
+            # local model
+            use = state.get("local_llm", True)
+            llm = (brief.make_llm("case_brief", enabled=use) if brief.routing_mode() == "cloud"
+                   else brief.OllamaJSON(enabled=use))
             llm.label = "case_brief"
             try:
                 schema, claims = brief.build_case_brief({**record, "case_id": case_id}, llm)

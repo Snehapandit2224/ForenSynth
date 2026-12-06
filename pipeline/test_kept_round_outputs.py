@@ -136,3 +136,19 @@ def test_the_report_says_which_settings_the_run_used():
     st = m["at_a_glance"]["settings"]
     assert st["profile"] == "baseline" and st["FORENSYNTH_CRITIQUE_BATCH"] == "1"
     assert "batching off" in RR.settings_line(st) and "Settings:" in RR.to_html(m)
+
+
+def test_the_case_brief_uses_its_routed_model_when_routing_is_cloud(monkeypatch):
+    import case_brief_agent as brief
+    import graph
+    asked = []
+    monkeypatch.setattr(brief, "routing_mode", lambda: "cloud")
+    monkeypatch.setattr(brief, "make_llm", lambda agent, **kw: asked.append(agent) or type(
+        "L", (), {"available": False, "model": "x", "label": "", "unload": lambda self: None,
+                  "ask": lambda self, *a, **k: None})())
+    import tempfile
+    tmp = Path(tempfile.mkdtemp())
+    state = {"case_id": "C1", "staging": str(tmp), "db": str(tmp / "m.db"), "local_llm": True,
+             "fir_record": {"fir_id": "F1", "case_id": "C1"}, "intake_files": []}
+    graph.case_brief_node(state)
+    assert asked == ["case_brief"]
