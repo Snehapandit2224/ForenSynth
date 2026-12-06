@@ -1,0 +1,9 @@
+timestamp,user,action,object
+2027-03-03 17:58:12,cjensen,OPEN,tender_pricing_v3.xlsx
+2027-03-03 18:02:40,cjensen,CLOSE,tender_pricing_v3.xlsx
+2027-03-03 18:42:10,tberg,OPEN,tender_pricing_v3.xlsx
+2027-03-03 18:47:55,tberg,CLOSE,tender_pricing_v3.xlsx
+2027-03-03 19:05:33,mhale,OPEN,tender_pricing_v3.xlsx
+2027-03-03 19:05:41,mhale,DOWNLOAD,tender_pricing_v3.xlsx
+2027-03-03 19:06:02,mhale,CLOSE,tender_pricing_v3.xlsx
+2027-03-03 23:00:00,SYSTEM,NIGHTLY_BACKUP_OK,-

@@ -197,7 +197,7 @@ def test_a_fixed_finding_that_comes_back_counts_against_the_round():
     d2 = S.decide(crit(f("F9", "order", "timeline"), version="C2"), v(2, "enables"), d1, max_rounds=9)      # F1 fixed
     assert d2["ledger"]["F1"]["status"] == "resolved" and not d2.get("regressed")
     d3 = S.decide(crit(f("F1", "cause", "timeline"), version="C3"), v(3, "motive"), d2, max_rounds=9)   # F1 is back
-    assert d3["rounds"][-1]["score"] == [0, 1, 1] and d3["regressed"] and d3["final_versions"]["round"] == 2
+    assert d3["rounds"][-1]["score"] == [0, 1, 1, 0] and d3["regressed"] and d3["final_versions"]["round"] == 2
 
 
 def test_the_best_rounds_result_goes_to_the_video_and_the_report():

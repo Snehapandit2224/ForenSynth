@@ -53,6 +53,7 @@ for _p in (str(_AGENTS), str(_AGENTS / "field_agents")):      # llm_client; even
 
 from event_types import GENERAL_EVENT_TYPES  # noqa: E402
 from llm_client import OLLAMA_MODEL, OllamaJSON, note, ungrounded_words  # noqa: E402
+from llm_router import make_llm, routing_mode  # noqa: E402
 
 # The general types, and how extractors use the schema (load_schema,
 # schema_prompt, event_type_of), are in event_types.py.
@@ -110,13 +111,14 @@ RULES
 1. A statement holding several facts gives several claims. "Two men in masks ran to a car" is three: two men ran,
    they wore masks, they ran to a car.
 2. Use only the statements. Add nothing, guess nothing.
-3. The question does not assume that the claim is true, and does not say where to look. Not "Why did Ravi hit him?"
+3. The question does not assume that the claim is true, and does not say where to look. Not "Why did Omar hit him?"
    but "Who, if anyone, hit him?". Never "Does the CCTV show ...?". An email, file or recording that the claim is
    ABOUT may be named: "Who, if anyone, sent the email?".
    An account or device doing something is not its owner doing it: ask "Which account sent it?" and "Who, if anyone,
    was using that account?" as two claims only if the statement says both.
-4. Opinions, feelings and requests are not claims: put their numbers in "skipped". Keep suspicions ("the informant
-   suspects Ravi"): they are claims about who.
+4. Opinions, feelings and requests are not claims: put their numbers in "skipped". Keep suspicions, AS suspicions:
+   a statement the informant only suspects gives "The informant suspects Omar took the keys.", never "Omar took the
+   keys." Whether it happened is a separate question for the evidence.
 5. Every number must be in a claim or in "skipped".
 6. Only what other evidence (a record, a recording, a witness, a document) could confirm or contradict about the
    incident and the people in it. The informant's own routine steps after finding out ("the informant checked the
@@ -231,6 +233,7 @@ def collect_statements(record: dict) -> list[dict]:
             "people": [p for p in [s.get("actor"), *(s.get("with") or []), *(s.get("others") or [])] if p],
             "location": s.get("location"),
             "event_type": s.get("event_type"),
+            "incident": s.get("incident_id") or s.get("incident"),
         })
 
     claims = record.get("claims") or {}
@@ -351,6 +354,12 @@ def _ids(value: Any, known: dict) -> list[str]:
 _NOT_NAMED = re.compile(r"(?i)\b(?:the|a|an)\s+(?:suspect|accused|culprit|offender|perpetrator)\b|^(?:he|she|they|him|her|them)\b")
 
 
+_SUSPICION = re.compile(r"(?i)\b(?:suspect\w*|believes?|thinks?|thought|suspicion|doubts?|feels? that|may have|might have)\b")
+
+# how the informant knows the claim -> its basis: seen (observed), told (reported), only suspected, or not said
+BASIS = {"saw": "observed", "was_told": "reported", "inferred": "suspicion", "not_stated": "stated"}
+
+
 def check_claim(raw: dict, statements: dict[str, dict]) -> tuple[dict | None, str]:
     """(claim, "") or (None, what is wrong with it)."""
     ids = _ids(raw.get("statement_ids"), statements)
@@ -386,6 +395,9 @@ def check_claim(raw: dict, statements: dict[str, dict]) -> tuple[dict | None, st
                       + (f" - the statements name: {', '.join(named)}" if named else " - or say \"an unnamed person\""))
     if re.match(r"(?i)when\b", question) and re.search(r"(?i)\bif anyone\b", question):
         return None, f'{label}: a when-question asks "if ever", not "if anyone"'
+    if any(statements[i].get("how_known") == "inferred" for i in ids) and not _SUSPICION.search(text):
+        return None, (f'{label}: {", ".join(i for i in ids if statements[i].get("how_known") == "inferred")} is only a '
+                      'suspicion: keep it one ("The informant suspects ...")')
     kind = str(raw.get("type") or "").strip().lower()
     return {"statement_ids": ids, "claim": text, "type": kind if kind in CLAIM_TYPES else "what", "question": question}, ""
 
@@ -403,6 +415,9 @@ def _finish_claim(claim: dict, statements: dict[str, dict], number: int) -> dict
         "statement_ids": claim["statement_ids"],
         "quotes": list(dict.fromkeys(s["quote"] for s in used if s["quote"])),
         "how_known": max(known, key=KNOWN_ORDER.index),
+        # copied by code: the weakest way the informant knows any part of it, and the incident it is about
+        "basis": BASIS[max(known, key=KNOWN_ORDER.index)],
+        "incident": (lambda ids: ids[0] if len(ids) == 1 else None)(list(dict.fromkeys(s["incident"] for s in used if s.get("incident")))),
         "told_by": next((s["told_by"] for s in used if s["told_by"]), None),
         "people": list(dict.fromkeys(p for s in used for p in s["people"])),
         "timestamp": timed["timestamp"] if timed else "",
@@ -418,6 +433,16 @@ def _finish_claim(claim: dict, statements: dict[str, dict], number: int) -> dict
 SAME_CLAIM = 92          # rapidfuzz token_sort_ratio (not token_set: a claim that only adds detail is not the same) at or above which two claims say the same thing
 
 
+_CLAIM_NEG = re.compile(r"(?i)\b(?:not|never|no|none|nobody|nothing|without)\b|n't\b")
+
+
+def _same_polarity_and_numbers(a: str, b: str) -> bool:
+    """"X entered at 9" and "X did not enter at 9", or "at 9" and "at 7", read alike but are not the same claim."""
+    return (bool(_CLAIM_NEG.search(a)) == bool(_CLAIM_NEG.search(b))
+            and sorted(re.findall(r"\d+", a)) == sorted(re.findall(r"\d+", b))
+            and bool(_SUSPICION.search(a)) == bool(_SUSPICION.search(b)))
+
+
 def merge_repeats(claims: list[dict]) -> list[dict]:
     """The same fact claimed twice (from two statements, or twice from one)
     is one claim with both statements: the Critique asks about it once."""
@@ -425,7 +450,8 @@ def merge_repeats(claims: list[dict]) -> list[dict]:
     out: list[dict] = []
     for c in claims:
         same = next((x for x in out if x["type"] == c["type"]
-                     and fuzz.token_sort_ratio(x["claim"].lower(), c["claim"].lower()) >= SAME_CLAIM), None)
+                     and fuzz.token_sort_ratio(x["claim"].lower(), c["claim"].lower()) >= SAME_CLAIM
+                     and _same_polarity_and_numbers(x["claim"], c["claim"])), None)
         if same is None:
             out.append(c)
             continue
@@ -666,11 +692,13 @@ def run_case_brief(fir_record_path: Path, out_dir: Path, model: str = OLLAMA_MOD
     """FIR record file -> schema and claims files. Frees the GPU when done, so
     Whisper and the other field agents have it next."""
     record = json.loads(Path(fir_record_path).read_text(encoding="utf-8"))
-    llm = OllamaJSON(model=model, enabled=use_llm)
+    llm = (make_llm("case_brief", model, enabled=use_llm) if routing_mode() == "cloud"
+           else OllamaJSON(model=model, enabled=use_llm))   # OllamaJSON unless LLM_ROUTING=cloud
     try:
         schema, claims = build_case_brief(record, llm)
     finally:
-        llm.unload()
+        if hasattr(llm, "unload"):
+            llm.unload()
     return write_brief(schema, claims, Path(out_dir))
 
 

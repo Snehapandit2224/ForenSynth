@@ -55,6 +55,7 @@ sys.path.insert(0, str(Path(__file__).parents[2]))      # llm_client
 sys.path.insert(0, str(Path(__file__).parents[1]))      # event_types, obs_format, evidence_manifest
 sys.path.insert(0, str(Path(__file__).parent))
 from event_types import event_type_of, load_schema, schema_prompt  # noqa: E402
+import extraction_rules as _rules  # noqa: E402
 from llm_client import note, save_trail  # noqa: E402
 
 TRAIL_AGENT = "text"        # the audio agent reads transcripts with this code: it sets "audio"
@@ -411,10 +412,10 @@ RULES FOR EVERY DOCUMENT
 1. Only what the text says. Never invent people, times, places or acts.
 2. One observation = one act, sighting or fact. A sentence with two acts gives two. Each row of a table, call log
    or chat inside a document is its own observation (a call: who called whom, when, for how long). Each person or
-   thing in a list with details of its own is its own observation ("Meena Iyer did not return her access card").
-   Never sum a list up ("X listed the technicians"). But a form or slip with labelled fields ("Name:", "Time:",
-   "Temp:") records ONE occasion: one observation of what happened, with its time, using its fields ("Asha Rao
-   registered at the clinic at 10:15 with a fever") - not one per field.
+   thing in a list with details of its own is its own observation ("Lena Ortiz did not return her laptop").
+   Never sum a list up ("X listed the members"). But a form or slip with labelled fields ("Name:", "Time:",
+   "Item:") records ONE occasion: one observation of what happened, with its time, using its fields ("Ivo Petrov
+   collected a parcel at the front desk at 10:15") - not one per field.
 3. "evidence": the words it comes from, copied EXACTLY (max ~250 characters). No quote, no observation.
 4. "content": one neutral past-tense sentence in the third person, starting with whoever did it. Keep everybody's
    name. No passive. Add nothing.
@@ -423,13 +424,17 @@ RULES FOR EVERY DOCUMENT
    Unnamed people get one label each for the whole document ("unknown_man_1"); "two men" is two labels.
    If the text only says which account, device or organisation did it, that is the actor - never the person it
    belongs to.
-5b. "contacts" (in "people"): phone numbers and email addresses the text gives as THAT person's own, copied exactly.
-   A number someone called, messaged or saved belongs to whoever it reaches ("outgoing to <number>, saved as X" is
-   X's). A number in a list next to a name is that name's. If it is not clear whose it is, leave it out.
+5b. Phone numbers and email addresses, copied exactly, in "people":
+   "contacts": ONLY those the text states are THAT person's own ("my number is ...", "Name: ..., Phone: ...", a
+   signature, the From: line of the author).
+   "associated_contacts": those the text only LINKS to the person - called, messaged, saved under their name in
+   somebody's phone, listed beside them. Being saved as "X" does not make a number X's own.
+   If it is not clear which person a number goes with at all, leave it out.
 6. "with": others who did it together with the actor. "recipients": whom it was sent, said or given to.
    "others": anybody else in it - whom it was done to, who saw it.
 7. "people": everybody you named, with "kind" person | organisation | account | device, other ways the text names
-   them, and "appearance": ONLY what they look like, in the text's own words, else "".
+   them, and "appearance": ONLY what they look like, in the text's own words, else "". A shop, school, office,
+   company, club, agency or service desk is an organisation, also when it is only a name in a contact list or call log.
 8. "how_known": how the author knows. saw = saw, heard, did or recorded it | was_told = someone told them, name
    them in "told_by" | inferred = they suspect or conclude it | not_stated.
 9. Time. "event_time" ("YYYY-MM-DDTHH:MM:SS") only if the text gives the time of THIS event; "time_text" = those
@@ -445,20 +450,23 @@ RULES FOR EVERY DOCUMENT
 11. "alleged_roles": only if the text ITSELF calls or accuses somebody: [{{{{"person", "role": suspect | victim |
    witness, "by": who says so}}}}]. Never your own view. Usually [].
 12. "tags": any of {sorted(EVENT_TAGS)}. A denial ("I never went inside") is tagged denial: it says the act did NOT
-   happen. "No one saw" is a claim about witnesses, not a denial. Something found missing, changed or broken is
-   the act that caused it, tagged result.
+   happen.
 13. "confidence" 0-1: how clear, specific and first-hand it is.
 14. Skip greetings, signatures, boilerplate.
+15. "entries": 1, unless one observation stands for a run of routine entries (see the log rules).
+
+THE SAME FOR EVERY AGENT
+{_rules.rules_text("discovery", "negation", "hearsay", "modality", "vehicle", "quoted", "event_label")}
 
 {{kind_rules}}
 
 Return ONLY this JSON object:
 {{{{"doc_type": one of {sorted(DOC_TYPES)},
-  "people": [{{{{"name": "...", "kind": "person", "aliases": [], "appearance": "", "contacts": []}}}}],
+  "people": [{{{{"name": "...", "kind": "person", "aliases": [], "appearance": "", "contacts": [], "associated_contacts": []}}}}],
   "observations": [{{{{"actor": "...", "with": [], "recipients": [], "others": [], "content": "...", "evidence": "...",
      "how_known": "...", "told_by": null, "event_time": null, "time_text": null, "time_basis": "unknown",
      "time_relation": "unknown", "location": null, "event_type": "...", "alleged_roles": [], "tags": [],
-     "confidence": 0.0}}}}]}}}}"""
+     "quoted": false, "entries": 1, "confidence": 0.0}}}}]}}}}"""
 
 # What is different about each kind of document. Only one is ever sent.
 _KIND_RULES = {
@@ -469,7 +477,8 @@ _KIND_RULES = {
 - Almost everything in it is "earlier".""",
     "chat": """THIS DOCUMENT is a conversation. Lines are "[time] Sender: words".
 - The sender is the actor of what they say about themselves ("Entered." -> the sender ENTERED, "now").
-- "He went in" -> the actor is he, the sender is the one who saw it.
+- "He went in" -> the actor is he. How the sender knows is not_stated unless they say ("I saw him go in" -> saw;
+  "she told me he went in" -> was_told). Sending a message about it does not make them a witness.
 - An object they name ("file sent") is never the actor. A plan ("will come at 9") is "planned".
 - Contact that is itself the point ("call me") is COMMUNICATE by the sender.
 - "recipients": the others in the conversation, if it is clear whom it is said to.""",
@@ -481,9 +490,14 @@ _KIND_RULES = {
 - The account it was sent from is not proof of who wrote it: use the author identifier, do not guess a person.""",
     "log": """THIS DOCUMENT is a log written by a machine or system.
 - Each entry that matters is one observation, how_known saw, time = the entry's own time, time_relation now.
+- Say what the SYSTEM RECORDED, not what a person did: "The door system recorded badge 17 opening door 2", not
+  "badge 17 opened door 2" - a record shows what the system logged, which may differ from what happened.
 - The actor is the account or device the entry names, as written ("kind": account or device), never the person it
-  may belong to. If it names none: "unknown_person". A field code (DEV, SEC, TXN) is not an actor.
-- Skip routine entries with no bearing on anything (heartbeats, restarts), but keep failed attempts.""",
+  may belong to. If it names none: "unknown_person". A column name or an event code is not an actor.
+- Routine entries (heartbeats, self-tests, restarts, status checks) are not dropped: give ONE observation per
+  unbroken run of the same routine entry, with "entries" = how many, the first entry's time, and the run in the
+  content ("The system recorded 14 status checks from 09:00 to 09:40"). Failed attempts and errors are never
+  routine: each is its own observation.""",
     "other": """THIS DOCUMENT is of an unknown kind. Decide first what it is; the author is the actor only of their own acts.""",
 }
 
@@ -597,7 +611,7 @@ _CLOCK = re.compile(r"(?i)\d[:.]\d\d|\b\d{1,2}\s*[ap]\.?\s?m\b|\bnoon\b|\bmidnig
 _NOBODY = re.compile(r"(?i)^(?:unknown|unidentified|unnamed)?[ _]*(?:person|user|actor|sender|author|individual|someone|somebody)?$")
 
 
-# a plan being stated - not "the scheduled technician arrived", which happened
+# a plan being stated - not "the scheduled inspector arrived", which happened
 _PLANNED = re.compile(r"(?i)\b(?:scheduled|booked|planned|appointment)\s*(?:for|on|at|:)|\bscheduled\s+(?:visit|time|date)\b"
                       r"|\bdue\s+(?:on|at|by)\b")
 
@@ -649,6 +663,7 @@ def _clean_llm_obs(raw: dict, doc: dict, chunk: str, aliases: dict[str, str],
         time_text = next((m.group(0) for m in _CLOCK.finditer(evidence)
                           if re.search(rf"(?<!\d){re.escape(time_text)}(?!\d)", m.group(0), re.I)), time_text)
     when = _fix_meridiem(_parse_dt(raw.get("event_time")), time_text)
+    when = date_from_quote(when, evidence, doc, raw)
     window = None
     if when is not None and not verify_quote(time_text, chunk):
         note(TRAIL_AGENT, "times", f"{doc.get('doc_id')}: {str(raw.get('content'))[:100]}", "changed",
@@ -663,7 +678,11 @@ def _clean_llm_obs(raw: dict, doc: dict, chunk: str, aliases: dict[str, str],
     told_by = canonical(raw.get("told_by")) if how == "was_told" else ""
     kind = None if denied else event_type_of(raw, schema)
     role_names = {k: strip_honorific(v) for k, v in aliases.items()}
-    return {
+    try:
+        entries = max(1, int(raw.get("entries") or 1))
+    except (TypeError, ValueError):
+        entries = 1
+    return _rules.apply_semantic_checks({
         "actor": actor,
         "entity_type": (kinds or {}).get(actor.lower(), "person"),
         "with": [p for p in people(raw.get("with")) if p != actor],
@@ -688,7 +707,48 @@ def _clean_llm_obs(raw: dict, doc: dict, chunk: str, aliases: dict[str, str],
         "event_type": kind,
         "alleged_roles": alleged_roles(raw.get("alleged_roles"), role_names),
         "actor_description": (descriptions or {}).get(aliases.get(said.lower(), said), ""),
-    }
+        # what each other name in it is, from the same people list: a business called is not a person
+        "other_kinds": {p: k for p in people((raw.get("with") or []) + (raw.get("recipients") or []) + (raw.get("others") or [])
+                                             + (raw.get("mentioned_people") or []))
+                        if (k := (kinds or {}).get(p.lower(), "person")) != "person"},
+        "quoted": raw.get("quoted") is True,
+        "entries": entries,                # a log line standing for a run of routine entries
+    }, note, TRAIL_AGENT, f"{doc.get('doc_id')}: ")
+
+
+_QUOTE_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b|\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b")
+
+
+def quote_dates(evidence: str) -> set:
+    """Every day a date written in the quote can be: 19/11/2026 is only 19 Nov; 03/05/2026 is 3 May or 5 March."""
+    out = set()
+    for m in _QUOTE_DATE.finditer(evidence or ""):
+        if m.group(1):
+            orders = [(int(m.group(1)), int(m.group(2)), int(m.group(3)))]
+        else:
+            a, b, y = int(m.group(4)), int(m.group(5)), int(m.group(6))
+            orders = [(y, b, a), (y, a, b)]
+        for y, mo, d in orders:
+            try:
+                out.add(datetime(y, mo, d).date())
+            except ValueError:
+                pass
+    return out
+
+
+def date_from_quote(when: datetime | None, evidence: str, doc: dict, raw: dict) -> datetime | None:
+    """The time is checked against the quote; so is the date. When the quote gives dates and the model's is none
+    of them: the one day the quote can mean, or no time at all - never a day the text does not give."""
+    days = quote_dates(evidence)
+    if when is None or not days or when.date() in days:
+        return when
+    item = f"{doc.get('doc_id')}: {str(raw.get('content'))[:100]}"
+    if len(days) == 1:
+        day = next(iter(days))
+        note(TRAIL_AGENT, "times", item, "changed", f"the quote gives the date {day.isoformat()}, not {when.date().isoformat()}")
+        return when.replace(year=day.year, month=day.month, day=day.day)
+    note(TRAIL_AGENT, "times", item, "changed", f"{when.date().isoformat()} is none of the dates in the quote: no time kept")
+    return None
 
 
 def _kinds(people: list) -> dict[str, str]:
@@ -697,13 +757,13 @@ def _kinds(people: list) -> dict[str, str]:
             for p in people or [] if isinstance(p, dict) and p.get("name")}
 
 
-# "was raised by Deccan Cooperative Bank": the doer a passive sentence names
+# "was raised by Northfield Housing Society": the doer a passive sentence names
 _BY_NAME = re.compile(r"\b(?:was|were|been|is|are)\s+(\w+(?:ed|en))\s+by\s+(?:the\s+)?([A-Z][\w.&'-]*(?:\s+(?:[A-Z][\w.&'-]*|of|and|&))*)")
 
 
 def passive_doer(ev: dict) -> dict:
-    """A passive sentence that names who did it ("raised by Deccan Cooperative
-    Bank") but was given to somebody the quote does not name - often the
+    """A passive sentence that names who did it ("raised by Northfield Housing
+    Society") but was given to somebody the quote does not name - often the
     document's author: the doer is the one it names."""
     m = _BY_NAME.search(ev.get("evidence") or "")
     # only for the observation's own act: "raised by X" says nothing about who
@@ -748,9 +808,11 @@ def same_observation(a: dict, b: dict) -> bool:
     """One fact given twice, whoever it was given to ("the phone owner", the
     number, ...): at the same time, the same quote - or the same words from
     quotes that overlap."""
-    if (a.get("event_time"), a.get("claim_window")) != (b.get("event_time"), b.get("claim_window")):
-        return False
     qa, qb = _squash_text(a["evidence"]), _squash_text(b["evidence"])
+    if (a.get("event_time"), a.get("claim_window")) != (b.get("event_time"), b.get("claim_window")):
+        # the same quote by the same doer, once with a time and once without: the copy without adds nothing
+        timeless = lambda o: o.get("event_time") is None and o.get("claim_window") is None
+        return bool(qa) and qa == qb and str(a.get("actor")) == str(b.get("actor")) and (timeless(a) or timeless(b))
     if qa == qb:
         return True
     if _squash_text(a["content"]) == _squash_text(b["content"]) and bool(qa) and bool(qb) and (qa in qb or qb in qa):
@@ -761,8 +823,53 @@ def same_observation(a: dict, b: dict) -> bool:
             and fuzz.token_sort_ratio(str(a["content"]).lower(), str(b["content"]).lower()) >= 92)
 
 
+def add_unique(c: dict, kept: list[dict]) -> bool:
+    """Keep c unless it is already there; of two copies the one with a time stays."""
+    for i, e in enumerate(kept):
+        if same_observation(c, e):
+            if e.get("event_time") is None and e.get("claim_window") is None and (c.get("event_time") or c.get("claim_window")):
+                kept[i] = c
+            return False
+    kept.append(c)
+    return True
+
+
 def _squash_text(text) -> str:
     return re.sub(r"[^a-z0-9]", "", str(text or "").lower())
+
+
+_DETERMINER = r"(?:the|a|an|this|that|his|her|their|its|my|our|your|\w+'s)"
+
+
+def role_word(name: str, text: str) -> bool:
+    """A word the text uses for somebody, not their name: written only in lower case, after "the", "a" or a
+    possessive ("by the phone's owner", "in the presence of the owner"). A name is written as a name."""
+    name = str(name or "").strip()
+    if not re.fullmatch(r"[A-Za-z]+(?: [A-Za-z]+)?", name):
+        return False                       # handles, numbers, ids: as written
+    low = name.lower()
+    text = text or ""
+    uses = list(re.finditer(rf"\b{re.escape(low)}\b", text, re.I))
+    def mid_sentence_capital(m):           # "Owner was there." starts a sentence: not a sign of a name
+        return m.group(0) != low and not re.search(r"(?:^|[.!?:]\s+|\n\s*)$", text[:m.start()])
+    if not uses or any(mid_sentence_capital(m) for m in uses):
+        return False                       # written with a capital somewhere: a name, or not in the text at all
+    return bool(re.search(rf"\b{_DETERMINER}\s+{re.escape(low)}\b", text, re.I))
+
+
+def unname_role_words(found: list[dict], doc: dict) -> list[dict]:
+    """The model is asked to label an unnamed person "unknown_man_1"; a role word it gave as a name instead
+    ("owner") gets that form, with the word kept as an alias, so the label is never taken for a name."""
+    out = []
+    for p in found:
+        name = str(p["name"]).strip()
+        if role_word(name, doc.get("text", "")) and (p.get("kind") in (None, "", "person")):
+            label = f"unknown_{name.lower().replace(' ', '_')}_1"
+            note(TRAIL_AGENT, "actors", f"{doc.get('doc_id')}: {name}", "changed",
+                 f"\"{name}\" is what the text calls somebody, not a name: labelled as an unnamed person", label)
+            p = {**p, "name": label, "aliases": [name, *(p.get("aliases") or [])]}
+        out.append(p)
+    return out
 
 
 def extract_llm(doc: dict, llm: GroqJSON, reference_date: datetime | None,
@@ -780,10 +887,10 @@ def extract_llm(doc: dict, llm: GroqJSON, reference_date: datetime | None,
             failed.append(chunk)
             continue
         doc_type = doc_type or str(result.get("doc_type") or "").lower() or None
-        found = [p for p in result.get("people") or [] if isinstance(p, dict) and p.get("name")]
+        found = unname_role_words([p for p in result.get("people") or [] if isinstance(p, dict) and p.get("name")], doc)
         given += [{"name": strip_honorific(_alias_map(people + found).get(str(p["name"]).lower(), str(p["name"]))),
-                   "contacts": p["contacts"] if isinstance(p["contacts"], list) else [p["contacts"]]}
-                  for p in found if p.get("contacts")]
+                   "contacts": _as_list(p.get("contacts")), "associated_contacts": _as_list(p.get("associated_contacts"))}
+                  for p in found if p.get("contacts") or p.get("associated_contacts")]
         aliases, kinds = _alias_map(people + found), _kinds(people + found)
         descriptions = _descriptions(found, chunk)
         people += [p for p in found if str(p["name"]).lower() not in {str(q["name"]).lower() for q in people}]
@@ -791,8 +898,7 @@ def extract_llm(doc: dict, llm: GroqJSON, reference_date: datetime | None,
         kept: list[dict] = []
         for c in (passive_doer(c) for c in (_clean_llm_obs(r, doc, chunk, aliases, descriptions, schema, kinds)
                                             for r in raw_obs if isinstance(r, dict)) if c):
-            if not any(same_observation(c, e) for e in kept):
-                kept.append(c)
+            add_unique(c, kept)
         # lines with a date, a list item or a table row that nothing used: asked again
         for round_no in range(1, TEXT_FOLLOW_UPS + 1):
             missed = unused_doc_lines(chunk, kept)
@@ -807,18 +913,20 @@ def extract_llm(doc: dict, llm: GroqJSON, reference_date: datetime | None,
                            "nothing that happened or is true of somebody:\n" + "\n".join(missed), max_tokens=8192)
             if more is None:
                 break
-            found2 = [p for p in more.get("people") or [] if isinstance(p, dict) and p.get("name")]
+            found2 = unname_role_words([p for p in more.get("people") or [] if isinstance(p, dict) and p.get("name")], doc)
             aliases, kinds = _alias_map(people + found2), _kinds(people + found2)
             descriptions = {**_descriptions(found2, chunk), **descriptions}
             given += [{"name": strip_honorific(aliases.get(str(p["name"]).lower(), str(p["name"]))),
-                       "contacts": p["contacts"] if isinstance(p["contacts"], list) else [p["contacts"]]}
-                      for p in found2 if p.get("contacts")]
+                       "contacts": _as_list(p.get("contacts")), "associated_contacts": _as_list(p.get("associated_contacts"))}
+                      for p in found2 if p.get("contacts") or p.get("associated_contacts")]
             people += [p for p in found2 if str(p["name"]).lower() not in {str(q["name"]).lower() for q in people}]
             extra: list[dict] = []
             for c in (passive_doer(c) for c in (_clean_llm_obs(r, doc, chunk, aliases, descriptions, schema, kinds)
                                                 for r in more.get("observations") or [] if isinstance(r, dict)) if c):
-                if not any(same_observation(c, e) for e in kept + extra):
-                    extra.append(c)
+                if not any(same_observation(c, e) for e in kept):
+                    add_unique(c, extra)
+                else:
+                    add_unique(c, kept)        # may put a dated copy in place of an undated one
             left = len(unused_doc_lines(chunk, kept + extra))
             note(TRAIL_AGENT, "observations", f"{doc['doc_id']} part {i}: {len(missed)} unused line(s)",
                  "accepted" if extra else "noted", f"asked again (follow-up {round_no} of at most {TEXT_FOLLOW_UPS})",
@@ -837,8 +945,10 @@ def extract_llm(doc: dict, llm: GroqJSON, reference_date: datetime | None,
         note(TRAIL_AGENT, "observations", doc["doc_id"], "kept", "one part was not read by the LLM: kept as written")
         events += [{**ev, "extraction": "fallback"} for ev in extract_fallback({**doc, "text": chunk, "is_transcript": False})]
     contacts = people_contacts(given, doc["text"], doc["doc_id"], doc.get("author"))
+    linked = associated_contacts(given, contacts, doc["text"], doc["doc_id"])
     for ev in events:
         ev["contacts"] = event_contacts(ev, contacts)
+        ev["associated_contacts"] = event_contacts(ev, linked)
     return events, (doc_type if doc_type in DOC_TYPES else None)
 
 
@@ -1015,6 +1125,8 @@ def extract_observations(docs: list[dict], llm: GroqJSON | None,
                 **({"recipients": [scoped_actor(r, doc["doc_id"]) for r in recipients]} if recipients else {}),
                 **({"co_entities": [scoped_actor(w, doc["doc_id"]) for w in ev["with"]]} if ev["with"] else {}),
                 "appearance": ev.get("actor_description", ""),
+                **({"entity_kinds": {scoped_actor(n, doc["doc_id"]): k for n, k in ev["other_kinds"].items()}}
+                   if ev.get("other_kinds") else {}),
                 **({"event_type": ev["event_type"]} if ev.get("event_type") else {}),
                 "tags": ev["tags"],
                 "timestamp": iso(ts),
@@ -1033,6 +1145,15 @@ def extract_observations(docs: list[dict], llm: GroqJSON | None,
                 # numbers / addresses the text gives as someone's own: the actor's or anybody else's in it
                 **({"entity_contacts": {(label(k, order) if k == ev["actor"] else scoped_actor(k, doc["doc_id"])): v
                                         for k, v in ev["contacts"].items()}} if ev.get("contacts") else {}),
+                # numbers only linked to someone (called, saved under their name): an association, not ownership
+                **({"associated_contacts": {(label(k, order) if k == ev["actor"] else scoped_actor(k, doc["doc_id"])): v
+                                            for k, v in ev["associated_contacts"].items()}}
+                   if ev.get("associated_contacts") else {}),
+                # a copy of what someone else wrote (quoted or forwarded): not a new, independent account
+                **({"dependent_copy": True} if ev.get("quoted") else {}),
+                **({"hedged": True} if ev.get("hedged") else {}),
+                **({"semantic_flags": ev["semantic_flags"]} if ev.get("semantic_flags") else {}),
+                **({"entries": ev["entries"]} if ev.get("entries", 1) > 1 else {}),
                 "_order": order,
             }
             observations.append(add_source(place(obs, ev["location"]), doc.get("entry")))
@@ -1189,6 +1310,21 @@ def people_contacts(people: list, text: str, doc_id: str = "", author: str | Non
     return out
 
 
+def _as_list(value) -> list:
+    return [] if not value else value if isinstance(value, list) else [value]
+
+
+def associated_contacts(given: list, own: dict[str, list[str]], text: str, doc_id: str = "",
+                        trail: str | None = None) -> dict[str, list[str]]:
+    """name -> numbers / addresses the text links to the person only by being called, messaged, saved under their name
+    or listed with them - not stated as their own. Recorded as associations: they never join two people by
+    themselves. A number that is somebody's own is not also an association."""
+    owned = {contact_key(c) for cs in own.values() for c in cs}
+    rows = [{"name": g["name"], "contacts": [c for c in g.get("associated_contacts") or [] if contact_key(c) not in owned]}
+            for g in given if g.get("associated_contacts")]
+    return people_contacts([r for r in rows if r["contacts"]], text, doc_id, None, trail)
+
+
 def adjacent_contacts(text: str, names: list[str]) -> dict[str, list[str]]:
     """Without a model: a number only counts as somebody's when it is written
     right next to their name - "Name: +91 ...", "Name (left May, +91 ...)",
@@ -1302,7 +1438,7 @@ def main() -> None:
 
     from llm_client import GROQ_FALLBACK_MODEL
     llm = GroqJSON(model=args.model, enabled=not args.no_llm, max_calls=max(30, 4 * len(docs)),   # a first read and up to two follow-ups each
-                   fallback_model=GROQ_FALLBACK_MODEL)        # each Groq model has its own daily allowance
+                   fallback_model=GROQ_FALLBACK_MODEL, agent="text")        # each Groq model has its own daily allowance
     llm.label = "text"
     ref = _parse_dt(args.reference_date) if args.reference_date else None
     obs = extract_observations(docs, llm, reference_date=ref, schema=load_schema(args.schema))

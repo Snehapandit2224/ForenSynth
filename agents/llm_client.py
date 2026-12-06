@@ -35,15 +35,23 @@ except ImportError:
     _GroqClient = None  # type: ignore
     _GROQ_AVAILABLE = False
 
+import sys as _sys  # noqa: E402
+
+if str(Path(__file__).resolve().parent) not in _sys.path:
+    _sys.path.insert(0, str(Path(__file__).resolve().parent))
+import execution_profile as _profile  # noqa: E402
+
+_profile.snapshot()                     # what the shell set, before .env is read (the shell wins over the profile)
 try:
     from dotenv import load_dotenv
     load_dotenv(dotenv_path=Path(__file__).parents[1] / ".env")
 except ImportError:
     pass
+_profile.apply()                        # FORENSYNTH_PROFILE: baseline (default) | optimized - before any agent reads it
 
 log = logging.getLogger("forensynth.llm_client")
 
-GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
 # The audio agent uses Groq's larger model: a spoken interview is harder to read
 # (who "he" is, answers that only make sense with the question), and on a test
 # interview the 20b model made the witness the doer of what "he" did and dated
@@ -58,7 +66,7 @@ GROQ_FALLBACK_MODEL = os.environ.get("GROQ_FALLBACK_MODEL", "openai/gpt-oss-120b
 # rejects a paraphrase.
 QUOTE_MATCH_THRESHOLD = 90
 
-# Groq free-tier tokens-per-minute for gpt-oss-20b. Override with GROQ_TPM_LIMIT on a paid tier.
+# Groq free-tier tokens-per-minute for gpt-oss-120b. Override with GROQ_TPM_LIMIT on a paid tier.
 TPM_LIMIT = int(os.environ.get("GROQ_TPM_LIMIT", "8000"))
 
 
@@ -131,12 +139,62 @@ def parse_json_object(text: str) -> dict | None:
         return None
 
 
+def _count_usage(model: str, tokens, system: str, user: str, agent: str) -> None:
+    """Count one call in the shared quota ledger (llm_router), so that the field agents' use of a model is seen by
+    the agents that share its quota. Never raises; LLM_QUOTA_LEDGER=off turns it off."""
+    if os.environ.get("LLM_QUOTA_LEDGER", "").lower() == "off":
+        return
+    try:
+        from llm_router import record_usage
+        record_usage(model, int(tokens or (len(system) + len(user)) / 3.5), agent)
+    except Exception as exc:                              # counting must never stop an agent
+        log.debug("quota ledger: %s", exc)
+
+
+MIN_GROQ_ANSWER = 512
+
+
+def _redact(text: str) -> str:
+    try:
+        from llm_router import _redact as r
+        return r(text)
+    except Exception:
+        return text
+
+
+def _groq_key(agent: str | None) -> tuple[str, str]:
+    """(key, variable name) for a field agent: its own (GROQ_FIR_API_KEY ...) or the shared GROQ_API_KEY."""
+    try:
+        from llm_router import key_for
+        return key_for(agent or "", "groq")
+    except Exception:
+        return os.environ.get("GROQ_API_KEY", "").strip(), "GROQ_API_KEY"
+
+
+def _reserve(model: str, tokens: int, agent: str) -> tuple[str, float]:
+    try:
+        from llm_router import reserve
+        return reserve(model, tokens, agent)
+    except Exception:
+        return "ok", 0.0
+
+
+def _groq_temperature(model: str) -> float:
+    try:
+        from llm_router import ModelRegistry
+        t = ModelRegistry().settings("", model).get("temperature")
+        return 0.0 if t is None else float(t)
+    except Exception:
+        return 0.0
+
+
 class GroqJSON:
     """Budgeted Groq JSON-mode caller. `available` is False when there is no
     key / no groq package / --no-llm, and callers must handle that."""
 
     def __init__(self, model: str = GROQ_MODEL, enabled: bool = True,
-                 max_calls: int = 20, min_interval_sec: float = 3.0, fallback_model: str | None = None):
+                 max_calls: int = 20, min_interval_sec: float = 3.0, fallback_model: str | None = None,
+                 agent: str | None = None):
         self.model = model
         # used when `model`'s daily token limit is reached (Groq's free tier
         # gives each model its own daily allowance)
@@ -146,12 +204,14 @@ class GroqJSON:
         self.calls_made = 0
         self._last_call = 0.0
         self._client = None
+        if agent:
+            self.label = agent
+        key, self.key_env = _groq_key(agent)
         if enabled and _GROQ_AVAILABLE:
-            key = os.environ.get("GROQ_API_KEY", "")
             if key:
                 self._client = _GroqClient(api_key=key)
             else:
-                log.warning("GROQ_API_KEY not set - LLM extraction disabled, using fallback.")
+                log.warning("%s not set - LLM extraction disabled, using fallback.", self.key_env)
 
     @property
     def available(self) -> bool:
@@ -159,7 +219,8 @@ class GroqJSON:
 
     label = "unlabelled"             # which agent is asking: set by the agent, for the reasoning trail
 
-    def ask(self, system: str, user: str, max_tokens: int = 4096) -> dict | None:
+    def ask(self, system: str, user: str, max_tokens: int = 4096, schema: dict | None = None) -> dict | None:
+        # `schema` is accepted for the same ask() as the other clients; Groq's JSON mode is used either way
         answer = self._ask(system, user, max_tokens)
         if self.available:
             record_call(self.label, self.model, system, user, answer)
@@ -175,8 +236,27 @@ class GroqJSON:
         # (8000 on the free tier), so a large max_tokens gets a request
         # rejected outright (HTTP 413) even when the real answer is short.
         prompt_est = int((len(system) + len(user)) / 3.2)
-        max_tokens = max(1024, min(max_tokens, TPM_LIMIT - prompt_est - 200))
+        max_tokens = min(max_tokens, TPM_LIMIT - prompt_est - 200)
+        if max_tokens < MIN_GROQ_ANSWER:
+            # no forced minimum: a request bigger than the minute's tokens is refused by Groq (413) all the same
+            log.warning("The prompt (~%d tokens) leaves no room for an answer within %d tokens a minute.", prompt_est, TPM_LIMIT)
+            note(self.label, "model", self.model, "refused", "the prompt leaves no room for an answer in the "
+                 "per-minute token limit")
+            return None
         for attempt in range(3):
+            # the shared ledger: wait while this model's minute is full; stop when its day is used up
+            state, _ = _reserve(self.model, prompt_est + max_tokens, self.label)
+            if state == "day":
+                if self.fallback_model:
+                    note(self.label, "model", self.model, "changed", "its daily limit is reached (ledger)", self.fallback_model)
+                    self.model, self.fallback_model = self.fallback_model, None
+                    continue
+                log.warning("Daily limit for %s reached (ledger) - no more LLM calls in this run.", self.model)
+                self._client = None
+                return None
+            if state == "wait":
+                log.warning("No free minute slot for %s - skipping this question.", self.model)
+                return None
             wait = self.min_interval_sec - (time.time() - self._last_call)
             if wait > 0:
                 time.sleep(wait)
@@ -188,12 +268,18 @@ class GroqJSON:
                     messages=[{"role": "system", "content": system},
                               {"role": "user", "content": user}],
                     response_format={"type": "json_object"},
-                    temperature=0.0,
+                    temperature=_groq_temperature(self.model),
                     max_tokens=max_tokens,
                     # Retries think less: long reasoning is what eats the token
                     # budget and truncates the JSON in the first place.
                     reasoning_effort="medium" if attempt == 0 else "low",
                 )
+                _count_usage(self.model, getattr(getattr(resp, "usage", None), "total_tokens", None),
+                             system, user, self.label)
+                if str(getattr(resp.choices[0], "finish_reason", "") or "") == "length":
+                    # cut off: reasoning counts towards max_tokens; the retry reasons less (below)
+                    log.warning("Answer cut off at %d tokens (attempt %d).", max_tokens, attempt + 1)
+                    continue
                 parsed = parse_json_object(resp.choices[0].message.content or "")
                 if parsed is not None:
                     return parsed
@@ -209,7 +295,7 @@ class GroqJSON:
                     if parsed is not None:
                         log.info("Recovered JSON from failed_generation (attempt %d).", attempt + 1)
                         return parsed
-                log.warning("LLM call failed (attempt %d): %s", attempt + 1, msg[:200])
+                log.warning("LLM call failed (attempt %d): %s", attempt + 1, _redact(msg)[:200])
                 if "per day" in msg:
                     # waiting seconds cannot help
                     if self.fallback_model:
@@ -222,7 +308,9 @@ class GroqJSON:
                     return None
                 m = re.search(r"Limit (\d+), Requested (\d+)", msg)
                 if m:   # request too large for the TPM window - shrink the answer budget
-                    max_tokens = max(1024, max_tokens - (int(m.group(2)) - int(m.group(1))) - 300)
+                    max_tokens = max_tokens - (int(m.group(2)) - int(m.group(1))) - 300
+                    if max_tokens < MIN_GROQ_ANSWER:
+                        return None
                 time.sleep(15 if "rate" in msg.lower() else 2)
             if self.calls_made >= self.max_calls:
                 break
@@ -309,6 +397,8 @@ def unload_all() -> None:
 class OllamaJSON:
     """The same ask() on a local Ollama model: no key, no daily limit, and the
     text stays on this machine. Failures return None, as with GroqJSON."""
+
+    local = True                     # small context: agents keep prompts compact and ask one item at a time
 
     def __init__(self, model: str = OLLAMA_MODEL, enabled: bool = True, max_calls: int = 500):
         self.model, self.max_calls, self.calls_made = model, max_calls, 0
@@ -399,8 +489,28 @@ class OllamaJSON:
 # For the reasoning agents (ER, Timeline ...): a cache, and checked reasons
 # =============================================================================
 
+CACHE_VERSION = 2              # bump when what an answer means changes, though the prompts do not
+
+
+def CACHE_ON() -> bool:
+    """LLM_CACHE=off: answers are neither read from nor written to the cache (benchmarks)."""
+    return os.environ.get("LLM_CACHE", "on").strip().lower() not in ("off", "0", "false", "no")
+
+
+def _schema_hash(schema) -> str:
+    return hashlib.sha256(json.dumps(schema, sort_keys=True).encode()).hexdigest()[:12] if schema else "-"
+
+
 class CachedLLM:
-    """Same question -> same answer, from disk: a rerun asks only what is new."""
+    """Same question -> same answer, from disk: a rerun asks only what is new.
+
+    An answer is kept under (cache version, the model that gave it, the agent, the answer schema, the prompts). The
+    evidence is in the prompts, so an answer is reused exactly when everything it was given is unchanged - a rerun
+    asks again only the questions whose inputs changed. An answer from a fallback model is kept under that model,
+    never passed off as the first model's. Answers cached before version 2 (keyed by model and prompts) still count.
+
+    ask_items() asks many small questions in batches and caches each answer on its own: a batch with one changed
+    or failed item asks again for that item only."""
 
     def __init__(self, llm, cache_path: Path | None = None, max_calls: int = 200, agent: str | None = None):
         self.llm, self.cache_path, self.max_calls = llm, cache_path, max_calls
@@ -409,33 +519,188 @@ class CachedLLM:
             llm.label = agent
         self.calls = self.cached = 0
         self.cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path and cache_path.exists() else {}
+        self.meta: dict = self.cache.setdefault("_meta", {})
+        self.pools_used: dict = {}                                  # credential pool (project) -> answers it gave       # key -> the model that answered, and any fallback
+        self.models_used: dict[str, int] = {}
+        self.last_model: str | None = None
 
     @property
     def available(self) -> bool:
         return self.llm is not None and self.llm.available
 
+    @property
+    def model(self) -> str | None:
+        return getattr(self.llm, "model", None)
+
+    @property
+    def context_tokens(self) -> int:
+        return int(getattr(self.llm, "context_tokens", 0) or OLLAMA_NUM_CTX)
+
+    def key(self, system: str, user: str, schema=None, model: str | None = None) -> str:
+        """The answer's address: the model, the agent, the schema, the prompts and - for a cloud model - the settings
+        that change an answer (temperature, thinking, reasoning effort, strict mode)."""
+        m = model if model is not None else (self.model or "")
+        parts = [CACHE_VERSION, m, self.agent, _schema_hash(schema), system, user]
+        fp = getattr(self.llm, "settings_fingerprint", None)
+        settings = fp(m) if callable(fp) else ""
+        if settings:                                     # only then: a local model's old answers keep their keys
+            parts.append(settings)
+        return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()[:32]
+
+    def _legacy_key(self, system: str, user: str) -> str:
+        return hashlib.sha256(f"{self.model or ''}\n{system}\n{user}".encode()).hexdigest()[:32]
+
+    def _save(self) -> None:
+        if self.cache_path and CACHE_ON():
+            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+            self.cache_path.write_text(json.dumps(self.cache, indent=1, ensure_ascii=False), encoding="utf-8")
+
+    def _note_model(self, key: str) -> None:
+        used = dict(getattr(self.llm, "last_used", None) or {})
+        model = used.get("model") or self.model
+        self.last_model = model
+        self.models_used[str(model)] = self.models_used.get(str(model), 0) + 1
+        self.meta[key] = {k: v for k, v in {"model": model, "agent": self.agent, "fallback_from": used.get("fallback_from"),
+                                            "fallback_reason": used.get("fallback_reason"),
+                                            # the quota boundary that answered (a project name, never a key)
+                                            "credential_pool": used.get("credential_pool"),
+                                            "pool_failover_from": used.get("pool_failover_from")}.items() if v}
+        if used.get("credential_pool"):
+            self.pools_used[used["credential_pool"]] = self.pools_used.get(used["credential_pool"], 0) + 1
+
+    def lookup(self, system: str, user: str, schema=None) -> dict | None:
+        if not CACHE_ON():
+            return None
+        for k in (self.key(system, user, schema), self._legacy_key(system, user)):
+            if k in self.cache and k != "_meta":
+                self.cached += 1
+                self.last_model = (self.meta.get(k) or {}).get("model") or self.model
+                record_call(self.agent, self.last_model, system, user, self.cache[k], cached=True)
+                return self.cache[k]
+        return None
+
     def ask(self, system: str, user: str, schema: dict, max_tokens: int = 2500) -> dict | None:
-        key = hashlib.sha256(f"{getattr(self.llm, 'model', '')}\n{system}\n{user}".encode()).hexdigest()[:32]
-        if key in self.cache:
-            self.cached += 1
-            record_call(self.agent, getattr(self.llm, "model", None), system, user, self.cache[key], cached=True)
-            return self.cache[key]
+        hit = self.lookup(system, user, schema)
+        if hit is not None:
+            return hit
         if not self.available or self.calls >= self.max_calls:
             return None
         self.calls += 1
         answer = self.llm.ask(system, user, max_tokens=max_tokens, schema=schema)
-        if not hasattr(self.llm, "_ask"):        # a client that does not record its own calls (a test's)
-            record_call(self.agent, getattr(self.llm, "model", None), system, user, answer)
+        if not (getattr(self.llm, "records_calls", False) or hasattr(self.llm, "_ask")):   # a test's client
+            record_call(self.agent, self.model, system, user, answer)
         if isinstance(answer, dict):
+            used = (getattr(self.llm, "last_used", None) or {}).get("model") or self.model
+            key = self.key(system, user, schema, used)
             self.cache[key] = answer
-            if self.cache_path:
-                self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-                self.cache_path.write_text(json.dumps(self.cache, indent=1, ensure_ascii=False), encoding="utf-8")
+            self._note_model(key)
+            self._save()
         return answer if isinstance(answer, dict) else None
+
+    # ── batches of small questions ───────────────────────────────────────────
+    def ask_items(self, system: str, header: str, items: dict, render, item_schema: dict, check_item,
+                  batch_size: int = 4, max_tokens: int = 4000, step: str = "", retries: int = 1) -> dict:
+        """Ask about `items` ({id: the item's own text}) `batch_size` at a time; each answer is checked and cached on
+        its own.
+
+        render(header, {id: text}) -> the user prompt for one batch; the answer must be {"items": [{"id": ..., ...}]}.
+        check_item(id, answer) -> problems (empty = accepted; the caller applies an accepted answer there).
+        An item answered twice in one batch, or not at all, is asked again (alone with the others left), `retries`
+        times; an id that was not asked about is ignored and reported. Returns {id: problems} for the items left
+        without an accepted answer."""
+        schema = {"type": "object", "properties": {"items": {"type": "array", "items": item_schema}}, "required": ["items"]}
+        if getattr(self.llm, "local", False) is True:
+            batch_size = 1           # a small local model: one item per question, as the agents ask without batching
+        failed: dict = {}
+        pending = []
+        for iid, text in items.items():
+            k = self.key(system, header + "\n" + text, item_schema)
+            hit = self.cache.get(k) if CACHE_ON() else None
+            if hit is not None:
+                self.cached += 1
+                problems = check_item(iid, hit)
+                if not problems:
+                    continue
+            pending.append(iid)
+        for start in range(0, len(pending), max(1, batch_size)):
+            chunk = pending[start:start + max(1, batch_size)]
+            note_text = ""
+            for attempt in range(1 + retries):
+                if not chunk:
+                    break
+                if not self.available or self.calls >= self.max_calls:
+                    failed.update({i: ["not asked: no model, or the call limit is reached"] for i in chunk})
+                    chunk = []
+                    break
+                user = render(header, {i: items[i] for i in chunk}) + note_text
+                self.calls += 1
+                raw = self.llm.ask(system, user, max_tokens=max_tokens, schema=schema)
+                if not (getattr(self.llm, "records_calls", False) or hasattr(self.llm, "_ask")):
+                    record_call(self.agent, self.model, system, user, raw)
+                if not isinstance(raw, dict):
+                    failed.update({i: ["no answer from the model"] for i in chunk})
+                    break
+                got: dict = {}
+                twice, stray = set(), []
+                for a in raw.get("items") or []:
+                    iid = str(a.get("id") or "").strip() if isinstance(a, dict) else ""
+                    if iid not in chunk:
+                        stray.append(iid or "?")
+                    elif iid in got:
+                        twice.add(iid)
+                    else:
+                        got[iid] = a
+                problems_all = []
+                left = []
+                for iid in chunk:
+                    if iid in twice:
+                        left.append(iid)
+                        problems_all.append(f"{iid}: answered more than once - give exactly one answer")
+                        continue
+                    if iid not in got:
+                        left.append(iid)
+                        problems_all.append(f"{iid}: no answer")
+                        continue
+                    problems = check_item(iid, got[iid])
+                    if problems:
+                        left.append(iid)
+                        problems_all += [f"{iid}: {p}" for p in problems]
+                        failed[iid] = problems
+                        continue
+                    failed.pop(iid, None)
+                    used = (getattr(self.llm, "last_used", None) or {}).get("model") or self.model
+                    k = self.key(system, header + "\n" + items[iid], item_schema, used)
+                    self.cache[k] = got[iid]
+                    self._note_model(k)
+                if stray:
+                    problems_all.append(f"answers for ids that were not asked about: {', '.join(stray[:5])}")
+                    note(self.agent, step or "batch", ", ".join(stray[:5]), "refused", "an answer for an id not asked about")
+                if left:
+                    note(self.agent, step or "batch", ", ".join(left), "sent_back" if attempt < retries else "refused",
+                         "; ".join(problems_all[:4]))
+                    for iid in left:
+                        failed.setdefault(iid, ["no valid answer"])
+                note_text = ("\n\nYour last answer had these problems:\n- " + "\n- ".join(problems_all[:10])
+                             + "\nAnswer again, only for: " + ", ".join(left)) if left else ""
+                chunk = left
+            self._save()
+        return failed
 
 
 
 _CITED = re.compile(r"[A-Za-z]*\d+[A-Za-z0-9_]*")
+_ID_SHAPE = re.compile(r"([A-Za-z]+)(\d+)")
+
+
+def _id_shapes(known: set) -> set:
+    """The letter prefixes the case's observation ids use ("O" for O12): a token of that shape that is not a real
+    id is a made-up citation."""
+    out = set()
+    for k in known:
+        m = _ID_SHAPE.fullmatch(str(k))
+        if m:
+            out.add(m.group(1))
+    return out
 
 
 def check_reasons(reasons, allowed: set, known: set) -> tuple[list[str], list[str]]:
@@ -444,9 +709,14 @@ def check_reasons(reasons, allowed: set, known: set) -> tuple[list[str], list[st
     `known` is every id in the case, so that numbers like "09:05" are not
     taken for citations."""
     kept, problems = [], []
+    shapes = _id_shapes(known)
     for r in reasons if isinstance(reasons, list) else []:
-        cited = [t for t in _CITED.findall(str(r)) if t in known]
-        if not cited:
+        tokens = _CITED.findall(str(r))
+        cited = [t for t in tokens if t in known]
+        made_up = [t for t in tokens if t not in known and _ID_SHAPE.fullmatch(t) and _ID_SHAPE.fullmatch(t).group(1) in shapes]
+        if made_up:
+            problems.append(f'"{str(r)[:60]}" cites {", ".join(dict.fromkeys(made_up))}, which is not in the case')
+        elif not cited:
             problems.append(f'"{str(r)[:60]}" cites no observation')
         elif any(c not in allowed for c in cited):
             problems.append(f'"{str(r)[:60]}" cites an observation it was not asked about')

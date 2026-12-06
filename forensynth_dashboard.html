@@ -780,6 +780,18 @@ input[type=file]{display:none;}
     <div id="inputSection">
       <div class="input-zone">
 
+        <div class="drop-card" id="drop_manifest"
+             onclick="document.getElementById('dir_manifest').click()"
+             ondragover="handleDragOver(event,'drop_manifest')"
+             ondragleave="handleDragLeave('drop_manifest')"
+             ondrop="handleEvidenceDrop(event,'manifest')">
+          <div class="drop-label">Case Folder</div>
+          <div class="drop-icon">🗂</div>
+          <div class="drop-title">Case Manifest</div>
+          <div class="drop-hint">Pick or drop the case's folder: one <code style="font-size:10px;color:var(--tobacco);">case_manifest.json</code> and the files it lists<br/>Only the listed files are uploaded → every agent, with the manifest's times, clocks and places</div>
+          <div class="drop-filename" id="name_manifest">—</div>
+          <input type="file" id="dir_manifest" webkitdirectory multiple onchange="setCaseFolder(pickedFiles(event.target.files)); event.target.value='';"/>
+        </div>
         <div class="drop-card" id="drop_obs"
              onclick="document.getElementById('file_obs').click()"
              ondragover="handleDragOver(event,'drop_obs')"
@@ -885,6 +897,7 @@ input[type=file]{display:none;}
           </div>
           <div class="constraint-hint">The case's ground-truth file (e.g. CASE_ATM_001.json). If given, the run is scored against it - see the Evaluation tab.</div>
 
+          <div id="evList_manifest" class="ev-group"></div>
           <div id="evList_fir" class="ev-group"></div>
           <div id="evList_obs" class="ev-group"></div>
           <div id="evList_text" class="ev-group"></div>
@@ -1116,6 +1129,11 @@ function handleEvidenceDrop(e, kind) {
   // entries must be taken now - dataTransfer is emptied once this handler returns
   const entries = Array.from(e.dataTransfer.items || [])
     .map(it => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+  if (kind === 'manifest') {
+    if (entries.length) droppedFiles(entries).then(setCaseFolder);
+    else setCaseFolder(pickedFiles(e.dataTransfer.files));
+    return;
+  }
   if (kind === 'audio') {
     if (entries.length) droppedFiles(entries).then(addAudio);
     else addAudio(pickedFiles(e.dataTransfer.files));
@@ -1231,6 +1249,64 @@ async function addAudio(items) {
   }
 }
 
+// ── Case folder: one case_manifest.json and the files it lists ─────────────
+// Only the manifest and the files it lists are kept (anything else in the folder - an answer key, notes - is
+// never uploaded). Paths stay as the manifest gives them, relative to the manifest's own folder.
+let caseManifest = null;     // {caseId, manifest: File, files: [{rel, file, modality}], hasVideo}
+const MANIFEST_NAME = 'case_manifest.json';
+
+async function setCaseFolder(items) {
+  const all = (items || []).map(it => ({ file: it.file, path: (it.dir ? it.dir + '/' : '') + it.file.name }));
+  const found = all.filter(x => x.file.name.toLowerCase() === MANIFEST_NAME);
+  if (found.length !== 1) {
+    showToast('Case Folder', `A case folder needs exactly one ${MANIFEST_NAME} (found ${found.length}).`, true);
+    return;
+  }
+  const base = dirOf(found[0].path);
+  let data;
+  try { data = JSON.parse((await found[0].file.text()).replace(/^\uFEFF/, '')); }
+  catch { showToast('Case Folder', `${MANIFEST_NAME} is not valid JSON.`, true); return; }
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(data.case_id || '') || !Array.isArray(data.evidence) || !data.evidence.length) {
+    showToast('Case Folder', 'The manifest needs a case_id (letters, digits, _ and -) and an evidence list.', true);
+    return;
+  }
+  const byPath = new Map(all.map(x => [x.path, x.file]));
+  const files = [], missing = [];
+  for (const e of data.evidence) {
+    const rel = String(e.path || '').replace(/\\/g, '/').replace(/^\.\//, '');
+    const f = byPath.get(base ? `${base}/${rel}` : rel);
+    if (f) files.push({ rel, file: f, modality: e.modality });
+    else missing.push(rel || '(no path)');
+  }
+  if (missing.length) {
+    showToast('Case Folder', `The manifest lists files that are not in the folder: ${missing.slice(0, 3).join(', ')}` +
+              (missing.length > 3 ? ` (+${missing.length - 3} more)` : ''), true);
+    return;
+  }
+  caseManifest = { caseId: data.case_id, manifest: found[0].file, files,
+                   hasVideo: files.some(f => f.modality === 'video') };
+  const idInput = document.getElementById('caseIdInput');
+  idInput.value = data.case_id;
+  idInput.readOnly = true;                 // the case ID is the manifest's
+  renderEvidencePanel();
+  const kinds = {};
+  files.forEach(f => { kinds[f.modality] = (kinds[f.modality] || 0) + 1; });
+  showToast('Case Folder Added', `${data.case_id}: ${files.length} file(s) - ` +
+            Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(', ') + '.');
+}
+
+function clearCaseFolder() {
+  caseManifest = null;
+  const idInput = document.getElementById('caseIdInput');
+  idInput.readOnly = false;
+  idInput.value = '';
+  renderEvidencePanel();
+}
+
+function evidenceCount() {
+  return Object.values(evidence).reduce((n, l) => n + l.length, 0);
+}
+
 function defaultCaseId() {
   const d = new Date(), p = n => String(n).padStart(2, '0');
   return `CASE_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
@@ -1307,8 +1383,24 @@ function fileRow(name, onRemove) {
 }
 
 function renderEvidencePanel() {
-  const total = Object.values(evidence).reduce((n, l) => n + l.length, 0);
-  document.getElementById('evidenceZone').classList.toggle('visible', total > 0);
+  const total = evidenceCount();
+  document.getElementById('evidenceZone').classList.toggle('visible', total > 0 || !!caseManifest);
+  document.getElementById('drop_manifest').classList.toggle('has-file', !!caseManifest);
+  document.getElementById('name_manifest').textContent = caseManifest ? `${caseManifest.caseId} · ${caseManifest.files.length} file(s)` : '—';
+  const mbox = document.getElementById('evList_manifest');
+  mbox.textContent = '';
+  if (caseManifest) {
+    const t = document.createElement('div');
+    t.className = 'ev-group-title';
+    t.textContent = `Case folder - ${MANIFEST_NAME} (${caseManifest.caseId}); the run uses only these files`;
+    mbox.appendChild(t);
+    mbox.appendChild(fileRow(MANIFEST_NAME, clearCaseFolder));
+    caseManifest.files.forEach(f => {
+      const row = fileRow(`${f.rel}  ·  ${f.modality || '?'}`, clearCaseFolder);
+      row.querySelector('button').style.visibility = 'hidden';     // the folder is removed as a whole
+      mbox.appendChild(row);
+    });
+  }
   for (const kind of Object.keys(EV_RULES)) {
     const n = evidence[kind].length;
     document.getElementById('drop_' + kind).classList.toggle('has-file', n > 0);
@@ -1325,7 +1417,7 @@ function renderEvidencePanel() {
     evidence[kind].forEach((f, i) => box.appendChild(fileRow(f.name, () => removeEvidence(kind, i))));
   }
   document.getElementById('videoToggleRow').style.display =
-    evidence.video.length ? '' : 'none';
+    (evidence.video.length || (caseManifest && caseManifest.hasVideo)) ? '' : 'none';
   // audio rows need a start time and a location each
   document.getElementById('evGroup_audio').style.display = evidence.audio.length ? '' : 'none';
   const list = document.getElementById('audioClipList');
@@ -1363,6 +1455,10 @@ function renderEvidencePanel() {
 function validateEvidence() {
   const caseId = document.getElementById('caseIdInput').value.trim();
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(caseId)) return "Case ID may only contain letters, digits, '_' and '-'.";
+  if (caseManifest) {
+    if (evidenceCount()) return 'A case run from its manifest uses only the files the manifest lists: remove the other evidence, or the case folder.';
+    return '';
+  }
   const incomplete = evidence.audio.find(c => !c.start || !c.location.trim());
   if (incomplete) return `Set the start time and location for ${incomplete.file.name}.`;
   const analysable = evidence.fir.length || evidence.obs.length || evidence.text.length || evidence.audio.length ||
@@ -1372,6 +1468,20 @@ function validateEvidence() {
 }
 
 async function uploadEvidence(caseId) {
+  if (caseManifest) {
+    const files = [{ rel: MANIFEST_NAME, file: caseManifest.manifest }, ...caseManifest.files];
+    for (let i = 0; i < files.length; i++) {
+      setProgress(100, `Uploading the case folder ${i + 1} of ${files.length}: ${files[i].rel}`);
+      const up = await fetch(`/api/upload-case-file?case_id=${encodeURIComponent(caseId)}&path=${encodeURIComponent(files[i].rel)}` +
+                             (i === 0 ? '&reset=true' : ''), {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: files[i].file,
+      });
+      if (!up.ok) {
+        const err = await up.json().catch(() => ({}));
+        throw new Error(err.detail || `Upload of ${files[i].rel} failed.`);
+      }
+    }
+  }
   const jobs = [];
   for (const kind of Object.keys(EV_RULES)) {
     for (const item of evidence[kind]) jobs.push([kind, kind === 'audio' ? item.file : item]);
@@ -1449,9 +1559,9 @@ function parseConstraintPairs(raw) {
 }
 
 async function runPipeline() {
-  const total = Object.values(evidence).reduce((n, l) => n + l.length, 0);
-  if (!total) {
-    showToast('Missing Input', 'Add an obs_only file, text documents, audio recordings or video clips to run.', true);
+  const total = evidenceCount();
+  if (!total && !caseManifest) {
+    showToast('Missing Input', 'Add a case folder (manifest), an obs_only file, text documents, audio recordings or video clips to run.', true);
     return;
   }
   const evErr = validateEvidence();
@@ -1470,9 +1580,10 @@ async function runPipeline() {
 
   try {
     await uploadEvidence(caseId);
-    const agents = [evidence.fir.length && 'FIR Agent', evidence.text.length && 'Text Agent',
-                    evidence.audio.length && 'Audio Agent',
-                    evidence.video.length && analyseVideo && 'Video Agent'
+    const has = m => caseManifest && caseManifest.files.some(f => f.modality === m);
+    const agents = [(evidence.fir.length || has('fir')) && 'FIR Agent', (evidence.text.length || has('text')) && 'Text Agent',
+                    (evidence.audio.length || has('audio')) && 'Audio Agent',
+                    (evidence.video.length || has('video')) && analyseVideo && 'Video Agent'
                    ].filter(Boolean);
     setProgress(100, (agents.length ? `${agents.join(' + ')} extracting evidence, then ` : 'Running ')
                      + 'ER → Timeline → Critique → Showrunner (audio can take a few minutes)…');
@@ -1490,6 +1601,7 @@ async function runPipeline() {
         analyse_video: analyseVideo,
         fir_file: evidence.fir.length ? evidence.fir[evidence.fir.length - 1].name : null,
         ground_truth_file: groundTruthFile ? groundTruthFile.name : null,
+        manifest: !!caseManifest,
         no_llm: noLlm,
       }),
     });

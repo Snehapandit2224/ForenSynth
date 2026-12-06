@@ -57,6 +57,7 @@ import operator
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Annotated, Any, Dict, List, Optional, TypedDict
 
@@ -301,7 +302,10 @@ def merge_evidence_node(state: ForenSynthState) -> Dict[str, Any]:
         agent = ("fir" if "__fir_" in src.name else "video" if "video" in src.parts or "video" in src.name
                  else max(set(mods), key=mods.count) if mods else "text")
         mem.save_extractor_run(state["case_id"], agent, str(src), data)
+    started = float(state.get("started_at") or 0)
     for tf in sorted(_staging(state).rglob("*_trail.json")):
+        if tf.stat().st_mtime < started:            # left in the staging folder by an earlier run: not this run's
+            continue
         try:
             trail = json.loads(tf.read_text(encoding="utf-8"))
             mem.save_trail(state["case_id"], trail, tf.stem)
@@ -634,7 +638,12 @@ def run_pipeline(
         "skip_video": skip_video, "skip_report": skip_report, "skip_eval": skip_eval,
         "evidence": evidence, "enable_video": enable_video,
         "staging": str(Path(output) / "_intake" / (case_id or "case")),
+        "started_at": time.time(),
     }
+    if evidence:
+        # the case is built again from its raw evidence: what an earlier intake filed is cleared first (the
+        # analysis results are cleared later, in load_case)
+        _mem(state).reset_field_records(case_id)
     # Each pass is 3-4 node steps; MAX_LOOPS passes plus intake and outputs
     # must fit under LangGraph's step limit.
     return build_graph().invoke(state, {"recursion_limit": 10 * MAX_LOOPS + 20})

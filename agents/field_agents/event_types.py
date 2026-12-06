@@ -74,14 +74,20 @@ def event_types(schema: dict | None = None) -> dict[str, str]:
 
 
 def event_types_text(schema: dict | None = None) -> str:
-    return "\n".join(f"- {name}: {text}" for name, text in event_types(schema).items())
+    """The list for a prompt. A type the Case Brief added for this case is marked optional: it is a more exact kind
+    of a general type, used only when the source clearly shows that exact act."""
+    parent = {t["name"]: t.get("kind_of") for t in (schema or {}).get("event_types") or []
+              if t.get("name") and t.get("origin") == "case"}
+    return "\n".join(f"- {name}" + (f" (optional, a more exact kind of {parent[name]})" if name in parent else "")
+                     + f": {text}" for name, text in event_types(schema).items())
 
 
 def schema_prompt(schema: dict | None = None) -> str:
     """The event-type rule of an extractor's prompt."""
     return ("\n\nEVENT TYPES\nGive every observation an \"event_type\", one of the names below. It is only a label: choose it "
             "from what the source itself says or shows, keep the source's own words in the other fields, and use OTHER "
-            f"when none clearly fits.\n{event_types_text(schema)}")
+            "when none clearly fits. A label marked optional is never needed: use it only when the source clearly shows "
+            f"that exact act, else its general type.\n{event_types_text(schema)}")
 
 
 def event_type_of(raw: dict, schema: dict | None = None) -> str:

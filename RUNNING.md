@@ -103,7 +103,11 @@ asks Groq, Qwen and Llama one short question each and unloads them again (the GP
    ```
    Leave out `--enable-video` if the case has no video or video is not set up. `--skip-video` skips the interactive
    reconstruction; `--skip-report` the report.
-   Or use the dashboard (`forensynth_dashboard.html` with `pipeline\api.py` running) and choose the manifest there.
+   Or use the dashboard (`forensynth_dashboard.html` with `pipeline\api.py` running): pick the case folder on the
+   **Case Manifest** card. The folder must hold exactly one `case_manifest.json`; only it and the files it lists are
+   uploaded (an answer key in the same folder is never sent), and the run uses the manifest's times, clocks and
+   places. Tick *Analyse video* for video, and in *Run Settings* switch *LLM Enabled* on and *Heuristic Only* off
+   (the defaults make no model calls).
 4. **Open the results** in `output\reports\`:
    - `CASE_X_reconstruction.html` — step through the final timeline with the real evidence
    - `CASE_X_report.pdf` / `CASE_X_report.html` — the report (the HTML has every AI question and answer)
@@ -111,6 +115,34 @@ asks Groq, Qwen and Llama one short question each and unloads them again (the GP
    Everything is also in `forensynth.db`.
 
 A rerun of the same case reuses every AI answer it already has (each agent's cache in `output\`), so it is quick.
+
+### Test scenarios (four invented, text-only cases)
+
+`scenarios\` holds four small invented cases in different domains and time zones (an office file leak, a warehouse
+stock loss, a damaged school lab, a missing parcel). They are text only (FIR + documents and logs), so a live run
+uses only text calls. Their answer keys are in `scenarios\answer_keys\`, outside the case folders. Only the scorer
+reads them, after a run.
+
+```
+:: rebuild the files and manifests (only after editing build_scenarios.py)
+.venv\Scripts\python.exe scenarios\build_scenarios.py
+
+:: tests: no model, no network (the end-to-end test blocks every connection)
+.venv\Scripts\python.exe -m pytest pipeline -q -p no:cacheprovider
+
+:: dry run of one scenario, network blocked, no model
+.venv\Scripts\python.exe pipeline\offline_run.py --case SCN_PARCEL --manifest scenarios\SCN_PARCEL\case_manifest.json --no-llm --output output\offline --db output\offline\f.db --skip-report --skip-eval
+
+:: LIVE smoke test: calls the models. One scenario only; check the quota first
+.venv\Scripts\python.exe pipeline\quota_plan.py --runs 2 --calls fir=6,text=10,audio=0,case_brief=6,er=10,timeline=25,roles=6,critique=30
+.venv\Scripts\python.exe pipeline\run_case.py --case SCN_PARCEL --manifest scenarios\SCN_PARCEL\case_manifest.json --output output\scenarios --db output\scenarios\forensynth.db --skip-video
+
+:: score it against its key (after the run)
+.venv\Scripts\python.exe scenarios\score_scenarios.py --case SCN_PARCEL --output output\scenarios
+```
+
+The Critique's daily token limit is the tightest: with the safety margin, about two runs (a first pass and one rerun
+each) per day. Run one or two scenarios a day.
 
 ---
 

@@ -38,7 +38,7 @@ for _p in (str(_AGENTS), str(_AGENTS / "field_agents")):
 
 from case_brief_agent import _ACCUSING_WORDS, MAX_UNGROUNDED  # noqa: E402
 from llm_client import OLLAMA_MODEL, OllamaJSON, note, ungrounded_words  # noqa: E402
-from report_builder import BASIS_WORDS, source_phrase, type_definitions  # noqa: E402
+from report_builder import BASIS_WORDS, kept_rounds, source_phrase, time_key, type_definitions  # noqa: E402
 
 NARRATION_BATCH = 8
 # every one of these in the code's narration must still be in a reworded one
@@ -172,7 +172,8 @@ def time_of(o: dict) -> dict:
 
 def _sort_key(o: dict):
     t = time_of(o)
-    return (t.get("t") or t.get("from") or t.get("to") or "9999", o["obs_id"])
+    when = t.get("t") or t.get("from") or t.get("to")
+    return (time_key(when) if when else "9999", o["obs_id"])
 
 
 class Reconstruction:
@@ -195,6 +196,8 @@ class Reconstruction:
                         self.files[key] = (f.resolve(), {"path": f.name})
         self.final = (inputs.get("decisions") or [{}])[-1] or {}
         self.critiques = inputs.get("critiques") or []
+        # only the rounds up to the kept one: later rounds reviewed results that were set aside
+        _, self.kept_crits = kept_rounds(self.critiques, inputs.get("decisions") or [])
 
     # ── per event ────────────────────────────────────────────────────────────
     def person(self, ent_id: str) -> dict:
@@ -204,16 +207,20 @@ class Reconstruction:
                 "doubt": bool(e.get("possibly_same_as"))}
 
     def badges(self, event: dict) -> list[dict]:
-        """What the review said about this event, and where that ended."""
+        """What the review said about this event, and where that ended. Rounds up to the kept one only. An event id
+        names this event only in a review of this same timeline version (ids are numbered afresh on each rebuild);
+        across versions a finding is matched by its observations, whose ids never change."""
         ids = set(event["obs_ids"])
         out = []
         ledger = self.final.get("ledger") or {}
-        for crit in self.critiques:
+        this_version = self.tl.get("timeline_version")
+        for crit in self.kept_crits:
+            same_version = this_version is not None and crit.get("timeline_version") == this_version
             for f in crit.get("findings", []):
                 t = f.get("target") or {}
-                touched = event["event_id"] in (t.get("events") or []) or t.get("event") == event["event_id"] or \
-                    ids & set(t.get("obs") or []) or any(ids & set(d.get("obs") or []) | ids & set(d.get("obs_b") or [])
-                                                         for d in (f.get("fix") or {}).get("disputes", []))
+                by_id = same_version and (event["event_id"] in (t.get("events") or []) or t.get("event") == event["event_id"])
+                touched = by_id or ids & set(t.get("obs") or []) or any(
+                    ids & set(d.get("obs") or []) | ids & set(d.get("obs_b") or []) for d in (f.get("fix") or {}).get("disputes", []))
                 if touched and f["severity"] != "info":
                     status = (ledger.get(f["finding_id"]) or {}).get("status", "open")
                     out.append({"round": crit.get("critique_version"), "about": f["about"], "severity": f["severity"],

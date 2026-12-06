@@ -36,7 +36,8 @@ OBS = [
     _o("O3", "unknown_person_A@E3", "E3", "video", ts="2026-11-20T09:05:00", appearance="black cap, grey hoodie",
        attributes=CAP, device_id="CAM_2"),
     _o("O4", "E2_SPEAKER_00", "E2", "audio", ts="2026-11-20T09:05:00", content="says he is inside", contact_ids=["98450 62137"]),
-    _o("O5", "Ravi", "E4", "text", ts="2026-11-20T09:01:00", content="Ravi: at the gate now", contact_ids=["+91 98450 62137"]),
+    _o("O5", "Ravi", "E4", "text", ts="2026-11-20T09:01:00", content="Ravi: at the gate now", contact_ids=["+91 98450 62137"],
+       appearance="black cap, grey hoodie"),      # a description: something to compare with a camera
     _o("O6", "rk_ops", "E5", "text", ts="2026-11-20T09:10:00", entity_type="account", event_type="COPY",
        content="rk_ops copied plans.zip"),
     _o("O7", "unknown_person_2@C_FIR", "C_FIR", "text", ts="", fir_derived=True, appearance="black cap",
@@ -71,7 +72,7 @@ class Script:
         return ("different", "moderate")
 
     def cite(self, a, b):
-        return [f"{OBS_OF[next(iter(a))]}, {OBS_OF[next(iter(b))]}: as the profiles say"]
+        return [f"{', '.join(OBS_OF[x] for x in sorted(a | b))}: as the profiles say"]
 
     def ask(self, system, user, max_tokens=0, schema=None):
         self.calls.append(system[:30])
@@ -131,6 +132,17 @@ def test_an_unidentifiable_sighting_is_not_a_description():
     assert m.looks == [] and m.attributes == {}
 
 
+def test_a_face_never_seen_is_said_in_the_profile():
+    a = _o("O1", "p_A@E1", "E1", "video", appearance="grey jacket", attributes=CAP, face_seen=False)
+    b = _o("O2", "p_A@E2", "E2", "video", appearance="grey jacket", attributes=CAP, face_seen=False)
+    ms = G.build_mentions([a, b])
+    assert all(m.face_seen is False for m in ms)
+    assert "face: never seen on camera" in G.profile_text(ms)
+    ms = G.build_mentions([a, {**b, "face_seen": True}])
+    assert "never seen" not in G.profile_text(ms)                          # one camera saw it
+    assert G.build_mentions([_o("O3", "Ravi", "E3", "text")])[0].face_seen is None   # no camera, nothing said
+
+
 def test_hard_facts():
     r = E.Resolver(OBS, E.CachedLLM(None))
     pair = lambda x, y: G.pair_key(mid(r, x), mid(r, y))
@@ -187,7 +199,119 @@ def test_full_run_joins_people_across_files_and_modalities():
     res = _run(Script(TABLE))
     assert ["E2_SPEAKER_00", "Ravi", "unknown_person_A@E1", "unknown_person_A@E3"] in _groups(res)
     assert ["unknown_person_B@E1"] in _groups(res) and ["rk_ops"] in _groups(res)
+
+
+def test_a_camera_figure_and_a_voice_with_nothing_else_are_not_joined():
+    """A figure on camera (a description only) and a voice on the phone (a number only) share no kind of identity
+    fact: a "same" between them rests on time alone, which is weak."""
+    obs = [o for o in OBS if o["obs_id"] in ("O1", "O4")]
+    res = _run(Script(TABLE), observations=obs)
+    assert ["E2_SPEAKER_00", "unknown_person_A@E1"] not in _groups(res)
     assert res["mode"] == "full" and res["llm_calls_made"] > 0
+
+
+def test_the_same_phone_number_joins_without_asking_and_a_review_cannot_undo_it():
+    obs = [_o("O1", "Asha Rao", "E1", "text", contact_ids=["+91 90000 11111"]),
+           _o("O2", "AR mobile", "E2", "text", contact_ids=["90000 11111"])]
+    OBS_OF.update({"Asha Rao": "O1", "AR mobile": "O2"})
+    remove_all = lambda user: {"remove": re.findall(r"^(E\d+):", user, re.M), "why": "names differ"}  # noqa: E731
+    res = _run(Script({}, review=remove_all), observations=obs)
+    assert ["AR mobile", "Asha Rao"] in _groups(res)
+
+
+def test_nothing_to_compare_is_never_joined():
+    """One side has only a name, the other only a description: a model's "same" is refused."""
+    obs = [_o("O1", "Meena", "E1", "text"),
+           _o("O2", "unknown_person_A@E9", "E9", "video", appearance="blue sari", attributes={"upper_clothing": "blue sari"})]
+    OBS_OF.update({"Meena": "O1", "unknown_person_A@E9": "O2"})
+    res = _run(Script({("Meena", "unknown_person_A@E9"): ("same", "strong")}), observations=obs)
+    assert ["Meena", "unknown_person_A@E9"] not in _groups(res)
+    # a role is not who she is: "technician" against a figure carrying a toolbox is still nothing to compare
+    # (anyone can carry the toolbox) - the model's "same" is refused all the same
+    obs[0]["described_as"] = "technician"
+    res = _run(Script({("Meena", "unknown_person_A@E9"): ("same", "strong")}), observations=obs)
+    assert ["Meena", "unknown_person_A@E9"] not in _groups(res)
+    assert "described as: technician" in G.profile_text([m for m in G.build_mentions(obs) if m.label == "Meena"])
+
+
+def test_an_answer_is_filed_between_the_mentions_it_cites():
+    r = E.Resolver(OBS, E.CachedLLM(None))
+    g, h = [mid(r, "unknown_person_B@E1"), mid(r, "Ravi")], [mid(r, "E2_SPEAKER_00")]
+    assert r.pair_for(g, h, ["O5, O4: the same number"]) == (mid(r, "Ravi"), mid(r, "E2_SPEAKER_00"))
+
+
+def test_a_statement_with_no_doer_is_nobody_for_er():
+    obs = [_o("O1", "unknown_person_S4@F", "F", "text", fir_derived=True, actor_stated=False),
+           _o("O2", "Ravi", "F", "text", fir_derived=True, actor_stated=True, mentioned_entities=["unknown_person_S9@F"]),
+           _o("O3", "unknown_person_S9@F", "F", "text", fir_derived=True, actor_stated=False)]
+    labels = {m.label for m in G.build_mentions(obs)}
+    assert "unknown_person_S4@F" not in labels and "Ravi" in labels
+    assert "unknown_person_S9@F" in labels          # something was done to it: it is somebody
+
+
+def test_an_account_with_a_persons_own_number_is_linked_to_them_by_code():
+    obs = [_o("O1", "Asha Rao", "E1", "text", contact_ids=["+91 90000 44444"]),
+           _o("O2", "AR saved", "E2", "text", entity_type="account", contact_ids=["90000 44444"])]
+    res = E.resolve(obs, "C1", None)                           # no model
+    assert [l for l in res["links"] if l["thing"] == "AR saved" and l["relation"] == "used_by" and l["strength"] == "strong"]
+    assert not any({"Asha Rao", "AR saved"} <= set(e["aliases"]) for e in res["canonical_entities"])
+
+
+def test_a_weak_different_does_not_stop_a_join_but_a_moderate_one_does():
+    ms = [G.Mention(mention_id=f"M{i}", label=l, file=f"E{i}", modality="video") for i, l in enumerate("xyz", 1)]
+    def edge(a, b, rel, strength):
+        return {"pair": G.pair_key(a, b), "a": a, "b": b, "relation": rel, "strength": strength, "for": [], "against": []}
+    joins = [edge("M1", "M2", "same", "moderate"), edge("M2", "M3", "same", "moderate")]
+    weak = {e["pair"]: e for e in joins + [edge("M1", "M3", "different", "weak")]}
+    assert [["M1", "M2", "M3"]] == G.build_groups(ms, weak, {})["groups"]
+    firm = {e["pair"]: e for e in joins + [edge("M1", "M3", "different", "moderate")]}
+    out = G.build_groups(ms, firm, {})
+    assert len(out["groups"]) == 2 and out["contradictions"]
+
+
+def test_a_name_and_an_unnamed_label_in_one_document_may_be_one_person():
+    obs = [_o("O1", "unknown_owner_1@extract", "E8", "text", contact_ids=["+91 90000 22222"]),
+           _o("O2", "Asha Rao", "E8", "text"),
+           _o("O3", "Ravi Kumar", "E8", "text"),
+           _o("O4", "Asha Rao", "E9", "text", contact_ids=["90000 22222"])]
+    ms = G.build_mentions(obs)
+    by = {(m.label, m.file): m.mention_id for m in ms}
+    different, _ = G.hard_facts(ms)
+    assert G.pair_key(by[("unknown_owner_1@extract", "E8")], by[("Asha Rao", "E8")]) not in different
+    assert G.pair_key(by[("Asha Rao", "E8")], by[("Ravi Kumar", "E8")]) in different     # two names: told apart
+    res = E.resolve(obs, "C1", None)                       # no model: the phone number alone joins them
+    assert any({"unknown_owner_1@extract", "Asha Rao"} <= set(e["aliases"]) for e in res["canonical_entities"])
+
+
+def test_a_name_said_to_a_voice_is_a_clue_and_something_to_compare():
+    obs = [_o("O1", "rec_SPEAKER_01", "E7", "audio", identity_embedding=[0.1] * 4),
+           _o("O2", "Ravi Kumar", "E7", "audio", reported_by="rec_SPEAKER_00", recipients=["rec_SPEAKER_01"]),
+           _o("O3", "rec_SPEAKER_00", "E7", "audio", identity_embedding=[0.2] * 4)]
+    ms = {m.label: m for m in G.build_mentions(obs)}
+    voice, name = ms["rec_SPEAKER_01"], ms["Ravi Kumar"]
+    assert G.comparable(voice, name) == {"name"}
+    assert any("said the name Ravi Kumar while speaking to rec_SPEAKER_01" in c for c in G.clues(name, voice))
+    assert not G.comparable(ms["rec_SPEAKER_00"], name)     # the one who said it is not who it was said to
+    assert "[said by rec_SPEAKER_00, to rec_SPEAKER_01]" in G.profile_text([name])
+
+
+def test_a_bystanders_line_says_who_acts_in_it():
+    obs = [_o("O1", "unknown_person_B@E3", "E3", "video", content="unknown_person_B@E3 leaves with a red case",
+              mentioned_entities=["unknown_person_A@E3"])]
+    m = next(m for m in G.build_mentions(obs) if m.label == "unknown_person_A@E3")
+    assert "the one acting is unknown_person_B@E3" in G.profile_text([m])
+
+
+def test_a_name_said_in_a_recording_is_not_told_apart_from_a_voice():
+    voice = [0.1] * 4
+    obs = [_o("O1", "rec_SPEAKER_01", "E7", "audio", identity_embedding=voice),
+           _o("O2", "Ravi Kumar", "E7", "audio", reported_by="rec_SPEAKER_00"),
+           _o("O3", "rec_SPEAKER_00", "E7", "audio", identity_embedding=[0.2] * 4)]
+    ms = {m.label: m for m in G.build_mentions(obs)}
+    different, _ = G.hard_facts(list(ms.values()))
+    pair = lambda a, b: G.pair_key(ms[a].mention_id, ms[b].mention_id)  # noqa: E731
+    assert pair("rec_SPEAKER_01", "Ravi Kumar") not in different        # may be the same: ER asks
+    assert pair("rec_SPEAKER_01", "rec_SPEAKER_00") in different        # two voices: told apart
 
 
 def test_weak_fir_match_stays_possible_not_merged():
@@ -340,3 +464,18 @@ def test_people_who_never_act_are_still_people():
     assert "not acting" in IG.profile_text([b]) and "O1" in IG.profile_text([b])
     assert ms["Meena"].times == []                                          # telling is not being there
     assert ms["unknown_person_A@E1"].obs_ids == ["O1"] and ms["email_a1"].ref_ids == []   # the actor's own report is not a second role
+
+
+def test_possibly_the_same_lists_only_people_who_could_still_be_joined():
+    obs = [_o("O1", "Asha Rao", "E1", "text", appearance="red sari"),
+           _o("O2", "unknown_person_A@E9", "E9", "video", appearance="red sari", attributes={"upper_clothing": "red sari"}),
+           _o("O3", "rk_ops", "E5", "text", entity_type="account"),
+           _o("O4", "unknown_person_3@E6", "E6", "text")]           # nothing to compare with a description and a name
+    ms = {m.label: m for m in G.build_mentions(obs)}
+    edges = {}
+    for x, y in (("Asha Rao", "unknown_person_A@E9"), ("Asha Rao", "rk_ops"), ("Asha Rao", "unknown_person_3@E6")):
+        a, b = ms[x].mention_id, ms[y].mention_id
+        edges[G.pair_key(a, b)] = G.new_edge(a, b, "unresolved", "weak", [], [])
+    res = G.to_result("C1", list(ms.values()), edges, G.build_groups(list(ms.values()), edges, {}), [], {})
+    asha = next(e for e in res["canonical_entities"] if e["primary_alias"] == "Asha Rao")
+    assert asha["possibly_same_as"] == [ms["unknown_person_A@E9"].mention_id]   # not the account, not "nothing to compare"

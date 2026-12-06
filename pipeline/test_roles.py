@@ -88,9 +88,9 @@ def test_a_weak_answer_is_unknown_with_the_guess_kept():
     assert d["role"] == "unknown" and d["role_guess"] == "suspect"
 
 
-def test_a_role_resting_only_on_the_fir_is_a_claim():
+def test_a_suspect_resting_only_on_the_fir_is_a_guess_only():
     d = _person(_run(Script({"ENT_003": ("suspect", "moderate", ["O5"])})), "ENT_003")
-    assert d["role"] == "suspect" and d["role_basis"] == "claim"
+    assert d["role"] == "unknown" and d["role_guess"] == "suspect" and d["role_basis"] == "claim"
 
 
 def test_the_informant_is_the_complainant_by_code_and_may_also_be_a_victim():

@@ -42,3 +42,15 @@ numpy>=1.24.0
 # ── Dashboard backend API (pipeline/api.py) ────────────────────────────────────
 fastapi>=0.110
 uvicorn[standard]>=0.29
+
+# ── Gemini agents: Case Brief, ER, Timeline, Roles, Video (google-genai client) ─
+google-genai>=3.7
+
+# ── Interactive reconstruction: an ffmpeg binary when none is on the PATH ─────
+imageio-ffmpeg>=0.6
+
+# ── Quota planner and Critique prompt profile: token counts (optional) ────────
+tiktoken>=0.14
+
+# ── Tests: python -m pytest pipeline -q (no model, no network) ───────────────
+pytest>=9.0

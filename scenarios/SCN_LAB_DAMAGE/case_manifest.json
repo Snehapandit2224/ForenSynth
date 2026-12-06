@@ -1,0 +1,54 @@
+{
+  "case_id": "SCN_LAB_DAMAGE",
+  "timezone": "+10:00",
+  "evidence": [
+    {
+      "evidence_id": "E1",
+      "path": "fir.txt",
+      "modality": "fir",
+      "source": "fir",
+      "written_time": "2027-05-22T11:00:00+10:00",
+      "sha256": "0d84477a07ce3185949a09628535dd4b7cdf5ffc02252123f43493eff29ca741"
+    },
+    {
+      "evidence_id": "E2",
+      "path": "text/caretaker_note.txt",
+      "modality": "text",
+      "source": "statement",
+      "doc_type": "witness_statement",
+      "written_time": "2027-05-22T08:30:00+10:00",
+      "sha256": "bbc816cf2be4511bc5a441710a92ddd1cd5aa526a8ca30378c880cb5bbb6e448"
+    },
+    {
+      "evidence_id": "E3",
+      "path": "text/alarm_panel.log",
+      "modality": "text",
+      "source": "alarm_log",
+      "doc_type": "log",
+      "device_id": "ALARM_ELMPARK_SCI",
+      "capture_location": "Elm Park Secondary School science block alarm panel",
+      "clock_status": "verified",
+      "clock_offset_sec": 0,
+      "note": "panel clock synced with the monitoring centre",
+      "sha256": "d11168cfa78501743e38a54f6c9929d513b17ca320517c77115ecc81faa597a3"
+    },
+    {
+      "evidence_id": "E4",
+      "path": "text/team_messages.txt",
+      "modality": "text",
+      "source": "chat",
+      "doc_type": "chat",
+      "note": "screenshots supplied by the student's parent, typed up",
+      "sha256": "9f968d832e20a7d15dca2569cd17b9aa052dea22440db3e19b6b7727cbc300ee"
+    },
+    {
+      "evidence_id": "E5",
+      "path": "text/maintenance_ticket.txt",
+      "modality": "text",
+      "source": "ticket",
+      "doc_type": "log",
+      "written_time": "2027-05-22T07:50:00+10:00",
+      "sha256": "728f9b88fc7c8658654dbc3b4a76aaca77c2e0b55bf9c565f1bdca6ac8b3af31"
+    }
+  ]
+}

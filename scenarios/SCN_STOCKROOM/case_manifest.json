@@ -1,0 +1,64 @@
+{
+  "case_id": "SCN_STOCKROOM",
+  "timezone": "-05:00",
+  "evidence": [
+    {
+      "evidence_id": "E1",
+      "path": "fir.txt",
+      "modality": "fir",
+      "source": "fir",
+      "written_time": "2027-09-15T09:30:00-05:00",
+      "sha256": "6836af258d4223c6f685993f532fbe9d1fdbe39fd764680499126d97bc97d2da"
+    },
+    {
+      "evidence_id": "E2",
+      "path": "text/badge_log.csv",
+      "modality": "text",
+      "source": "access_log",
+      "doc_type": "log",
+      "device_id": "ACS_BRIGHTWAY_U7",
+      "capture_location": "Brightway Logistics Unit 7 access control system",
+      "clock_status": "unverified",
+      "clock_offset_sec": null,
+      "note": "exported by site admin",
+      "sha256": "c2ba1a32b2f862895e00545d3c75769e73e33d2cedc2a10f502ec624354f4999"
+    },
+    {
+      "evidence_id": "E3",
+      "path": "text/visitor_register.txt",
+      "modality": "text",
+      "source": "register",
+      "doc_type": "log",
+      "note": "paper register, photographed and typed up",
+      "sha256": "88f1035e7e7c1fbfa3c1a673c81fcc0ebb5eb9175dccc645898ff5ddcd71a111"
+    },
+    {
+      "evidence_id": "E4",
+      "path": "text/hvac_job_ticket.txt",
+      "modality": "text",
+      "source": "job_ticket",
+      "doc_type": "letter",
+      "sha256": "322b62cc75ead5e7ff831dec8ce7966724f056d186cd78309615fb2e823ebec2"
+    },
+    {
+      "evidence_id": "E5",
+      "path": "text/inventory_counts.csv",
+      "modality": "text",
+      "source": "inventory_system",
+      "doc_type": "log",
+      "device_id": "WMS_BRIGHTWAY",
+      "clock_status": "verified",
+      "clock_offset_sec": 0,
+      "sha256": "89f07323160adc6342a0bb066eb2f9852cca0ec13f7a8acf6e21d3c4b94c3da4"
+    },
+    {
+      "evidence_id": "E6",
+      "path": "text/statement_guard.txt",
+      "modality": "text",
+      "source": "statement",
+      "doc_type": "witness_statement",
+      "written_time": "2027-09-15T08:00:00-05:00",
+      "sha256": "4b81319cc4d6207eb128dfcf30f822b3c60c0c6d46e029770b80d42ba9c8b7ee"
+    }
+  ]
+}

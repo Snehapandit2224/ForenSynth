@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 import re
 from collections import Counter
 from dataclasses import asdict, dataclass, field
@@ -43,8 +44,10 @@ MERGE_WEIGHT = 0.6
 FRAGILE_WEIGHT = 0.75
 
 # ── hard facts ───────────────────────────────────────────────────────────────
-SAME_MOMENT_SEC = 2           # one camera, two labels, this close: two people on screen
-VOICE_STRONG = (0.75, 8.0)    # voice-print similarity, and seconds of speech behind both prints
+SAME_MOMENT_SEC = 2           # one camera, two labels, this close: two people on screen (one clock: exact)
+# different sources keep different clocks: a time on one may be this far off a time on another
+CLOCK_DRIFT_SEC = int(os.environ.get("FORENSYNTH_CLOCK_DRIFT_SEC", "300"))
+VOICE_STRONG = (0.75, 10.0)   # voice-print similarity, and seconds of speech behind EACH print (the shorter one)
 VOICE_WEAK = (0.60, 3.0)
 
 PERSON = "person"
@@ -62,20 +65,24 @@ class Mention:
     name: str | None = None         # a real name, if the label is one
     stated_names: list = field(default_factory=list)
     introduced_as: list = field(default_factory=list)   # [name, by whom]: another speaker named them
-    contacts: list = field(default_factory=list)
+    contacts: list = field(default_factory=list)        # given as their OWN
+    linked_contacts: list = field(default_factory=list) # only linked to them (called, saved under their name)
     devices: list = field(default_factory=list)
     places: list = field(default_factory=list)
     capture: list = field(default_factory=list)
     times: list = field(default_factory=list)       # [[start_iso, end_iso, basis]]
     looks: list = field(default_factory=list)       # appearance lines, only from identifiable sightings
+    described: list = field(default_factory=list)   # what a document says they are ("guard", "technician")
     attributes: dict = field(default_factory=dict)
     acts: list = field(default_factory=list)        # [[obs_id, event_type, content]]
     ref_ids: list = field(default_factory=list)     # observations it is IN without acting: done to, sent to, told it ...
-    seen: list = field(default_factory=list)        # [[obs_id, how, content]] for those
+    seen: list = field(default_factory=list)        # [[obs_id, how, content, who acts in it]] for those
+    said: list = field(default_factory=list)        # [[obs_id, said by, [said to ...]]]: lines about them told by another
     co: list = field(default_factory=list)          # labels acting together with it, same file
     voice: list | None = None
     voice_sec: float | None = None
     identifiable: bool = True
+    face_seen: bool | None = None   # on camera: was any of the face seen? None = no camera said
     undiarized: bool = False
     fir_only: bool = False          # everything known of it comes from the FIR
     alleged_roles: list = field(default_factory=list)   # never shown while matching
@@ -138,11 +145,15 @@ def build_mentions(observations: list[dict]) -> list[Mention]:
             for label in _labels(o.get(fld)):
                 if label != o.get("entity"):
                     refs.setdefault((_key(o), label), []).append((o, how, at_event))
+    # a statement that names no doer still needs an entity label; that label is nobody, not a person to match
+    nobody = {k for k, obs in groups.items() if k not in refs and all(o.get("actor_stated") is False for o in obs)}
     out = []
-    for n, (file, label) in enumerate(sorted(set(groups) | set(refs)), 1):
+    for n, (file, label) in enumerate(sorted((set(groups) | set(refs)) - nobody), 1):
         obs, passive = groups.get((file, label), []), refs.get((file, label), [])
         first = obs[0] if obs else passive[0][0]
-        kinds = Counter(str(o.get("entity_type") or PERSON) for o in obs) or Counter([PERSON])
+        # a name that never acts: what the observations naming it say it is ("entity_kinds"), else a person
+        kinds = Counter(str(o.get("entity_type") or PERSON) for o in obs) or \
+            Counter(str((o.get("entity_kinds") or {}).get(label) or PERSON) for o, _, _ in passive) or Counter([PERSON])
         m = Mention(mention_id=f"M{n}", label=label, file=file, modality=str(first.get("modality") or "?"),
                     entity_type=kinds.most_common(1)[0][0], obs_ids=[str(o["obs_id"]) for o in obs], name=_name(label))
         seen_on_camera = []
@@ -150,9 +161,10 @@ def build_mentions(observations: list[dict]) -> list[Mention]:
             oid = str(o["obs_id"])
             # a number the text gives as this person's own, though they did not act in it
             m.contacts += [c for c in (_contact(x) for x in (o.get("entity_contacts") or {}).get(label) or []) if c]
+            m.linked_contacts += [c for c in (_contact(x) for x in (o.get("associated_contacts") or {}).get(label) or []) if c]
             if oid not in m.ref_ids:
                 m.ref_ids.append(oid)
-                m.seen.append([oid, how, str(o.get("content") or "")[:160]])
+                m.seen.append([oid, how, str(o.get("content") or "")[:160], str(o.get("entity") or "")])
             if at_event:
                 if o.get("timestamp") or o.get("claim_window"):
                     lo, hi = (o.get("claim_window") or [o["timestamp"], o.get("event_end") or o["timestamp"]])[:2]
@@ -174,12 +186,14 @@ def build_mentions(observations: list[dict]) -> list[Mention]:
             m.introduced_as += [[o["introduced_as"], o.get("introduced_by") or ""]] if o.get("introduced_as") else []
             m.contacts += [c for c in (_contact(x) for x in [*(o.get("contact_ids") or []),
                                                               *((o.get("entity_contacts") or {}).get(label) or [])]) if c]
+            m.linked_contacts += [c for c in (_contact(x) for x in (o.get("associated_contacts") or {}).get(label) or []) if c]
             m.devices += [o[k] for k in ("device_id", "camera_label") if o.get(k)]
             m.places += [o["event_location"]] if o.get("event_location") else []
             m.capture += [o["capture_location"]] if o.get("capture_location") else []
             if o.get("timestamp") or o.get("claim_window"):
                 lo, hi = (o.get("claim_window") or [o["timestamp"], o.get("event_end") or o["timestamp"]])[:2]
                 m.times.append([lo, hi, o.get("time_basis") or "unknown"])
+            m.described += [str(o["described_as"])] if o.get("described_as") else []
             seen = o.get("identifiable", True) is not False
             if seen and o.get("appearance"):
                 m.looks.append(str(o["appearance"]))
@@ -188,6 +202,9 @@ def build_mentions(observations: list[dict]) -> list[Mention]:
                     if v not in ("can't tell", "", None):
                         m.attributes.setdefault(k, v)
             m.acts.append([str(o["obs_id"]), o.get("event_type") or "", str(o.get("content") or "")[:160]])
+            teller = str(o.get("reported_by") or "").strip()
+            if teller and teller != label:            # somebody else said this about them: who, and to whom
+                m.said.append([str(o["obs_id"]), teller, [t for t in _labels(o.get("recipients")) if t != label]])
             m.co += [c for c in o.get("co_entities") or [] if c != label]
             if o.get("identity_embedding") and m.voice is None:
                 m.voice, m.voice_sec = list(o["identity_embedding"]), o.get("voice_print_speech_sec")
@@ -195,9 +212,11 @@ def build_mentions(observations: list[dict]) -> list[Mention]:
         m.identifiable = (any(o.get("identifiable", True) is not False for o in obs) if obs else
                           any(s.get("identifiable", True) is not False for s in seen_on_camera) if seen_on_camera else
                           m.modality != "video")
+        faces = [x["face_seen"] for x in obs + seen_on_camera if isinstance(x.get("face_seen"), bool)]
+        m.face_seen = any(faces) if faces else None
         m.undiarized = bool(obs) and all(o.get("extraction_status") == "undiarized" for o in obs)
         m.fir_only = all(o.get("fir_derived") for o in obs + [p[0] for p in passive])
-        for k in ("stated_names", "contacts", "devices", "places", "capture", "looks", "co"):
+        for k in ("stated_names", "contacts", "linked_contacts", "devices", "places", "capture", "looks", "described", "co"):
             setattr(m, k, list(dict.fromkeys(getattr(m, k))))
         m.introduced_as = [list(x) for x in dict.fromkeys(tuple(x) for x in m.introduced_as)]
         out.append(m)
@@ -235,19 +254,33 @@ def profile_text(members: list[Mention], limit_acts: int = 4) -> str:
                                                                      if m.modality == "video" for p in m.capture})
     if where:
         lines.append(f"where: {'; '.join(where[:4])}")
+    described = sorted({d for m in members for d in m.described})
+    if described:
+        lines.append(f"described as: {'; '.join(described[:3])}")
     looks = sorted({l for m in members for l in m.looks})
     if looks:
         lines.append(f"looks: {'; '.join(looks[:3])}")
     elif all(not m.identifiable for m in members if m.modality == "video") and any(m.modality == "video" for m in members):
         lines.append("looks: not identifiable on camera")
+    on_camera = [m.face_seen for m in members if m.face_seen is not None]
+    if on_camera and not any(on_camera):
+        lines.append("face: never seen on camera (a match on looks rests on clothing and belongings only)")
     contacts = sorted({c for m in members for c in m.contacts})
     if contacts:
         lines.append(f"contacts: {', '.join(contacts)}")
     if any(m.voice for m in members):
         lines.append("voice print: yes")
-    acts = [f"{oid} {kind}: {text}" for m in members for oid, kind, text in m.acts][:limit_acts]
+    told = {oid: (by, to) for m in members for oid, by, to in m.said}
+    def said_by(oid):
+        if oid not in told:
+            return ""
+        by, to = told[oid]
+        return f" [said by {by}" + (f", to {', '.join(to)}" if to else "") + "]"
+    acts = [f"{oid} {kind}: {text}{said_by(oid)}" for m in members for oid, kind, text in m.acts][:limit_acts]
     lines += [f"  {a}" for a in acts]
-    seen = [f"{oid} (not acting - {how}): {text}" for m in members for oid, how, text in m.seen][:max(2, limit_acts - len(acts))]
+    # the one acting is named: a bystander's line is not their own act ("B leaves with a case" is B's, not theirs)
+    seen = [f"{s[0]} (not acting - {s[1]}" + (f"; the one acting is {s[3]}" if len(s) > 3 and s[3] else "") + f"): {s[2]}"
+            for m in members for s in m.seen][:max(2, limit_acts - len(acts))]
     lines += [f"  {s}" for s in seen]
     if all(m.fir_only for m in members):
         lines.append("(only the FIR describes this: an allegation, not independent evidence)")
@@ -265,6 +298,16 @@ def _overlap(a: Mention, b: Mention, slack: float) -> bool:
     return False
 
 
+def _maybe_one(a: Mention, b: Mention) -> bool:
+    """Two labels of one file that its reader did NOT tell apart. In a recording the reader tells voices apart:
+    a name said in it is not a voice. In a document a name and an unnamed label ("unknown_owner_1",
+    "unknown_person_3") may be one person whose name the reader did not know there. Two names, two voices or two
+    unnamed figures of one clip were told apart."""
+    if a.modality == "audio" and bool(a.voice) != bool(b.voice):
+        return True
+    return a.modality == "text" and bool(a.name) != bool(b.name)
+
+
 def hard_facts(mentions: list[Mention]) -> tuple[dict, dict]:
     """(different, not_same): pair -> reason.
     different  - two people for certain: never joined, never asked
@@ -278,7 +321,7 @@ def hard_facts(mentions: list[Mention]) -> tuple[dict, dict]:
                 continue                       # a shared label for a whole recording is nobody in particular
             if (a.entity_type == PERSON) != (b.entity_type == PERSON):
                 not_same[pair] = "a person and an account, device or organisation"
-            elif a.file == b.file:
+            elif a.file == b.file and not _maybe_one(a, b):
                 different[pair] = f"two labels in one file ({a.file}): its reader told them apart"
             elif a.label in b.co or b.label in a.co:
                 different[pair] = "they act together"
@@ -286,6 +329,41 @@ def hard_facts(mentions: list[Mention]) -> tuple[dict, dict]:
                   and _overlap(a, b, SAME_MOMENT_SEC)):
                 different[pair] = "on one camera at the same moment"
     return different, not_same
+
+
+def identity_facts(m: Mention) -> set[str]:
+    """The kinds of fact about WHO someone is that this mention carries. Time and place are not among them:
+    being somewhere at some time is something many people share. Nor is a role ("technician", "guard"): many
+    people share a job, and anyone can carry its toolbox or wear its uniform - it stays in the profile as context."""
+    kinds = set()
+    if m.name or m.stated_names or m.introduced_as:
+        kinds.add("name")
+    if m.contacts:
+        kinds.add("contact")
+    if m.voice:
+        kinds.add("voice")
+    if m.looks:
+        kinds.add("description")     # what they look like
+    return kinds
+
+
+def named_to_them(a: Mention, b: Mention) -> str | None:
+    """In one recording, another speaker said the name `a` while speaking TO the voice `b` ("Statement of
+    Dana Kim ..." read out to the person interviewed). A moderate clue that it is their name - or the name of
+    somebody they were told about, so the model decides."""
+    if a.file != b.file or not b.voice or a.voice or not a.name:
+        return None
+    return a.name if any(b.label in to for _, by, to in a.said if by != b.label) else None
+
+
+def comparable(a: Mention, b: Mention) -> set[str]:
+    """The kinds of identity fact BOTH carry. Empty: there is nothing to compare, so "same" can rest only on
+    time and place, which the rules call weak - never enough to join. A name said to a voice is a name to
+    compare with that voice."""
+    kinds = identity_facts(a) & identity_facts(b)
+    if named_to_them(a, b) or named_to_them(b, a):
+        kinds.add("name")
+    return kinds
 
 
 def pair_key(a: str, b: str) -> str:
@@ -303,7 +381,7 @@ def clues(a: Mention, b: Mention) -> list[str]:
     if names_a & names_b:
         out.append(f"same name: {', '.join(sorted(names_a & names_b))}")
     else:
-        # speech-to-text splits and joins words ("CashLink" / "cash link",
+        # speech-to-text splits and joins words ("BrightLine" / "bright line",
         # "Ravikumar" / "Ravi Kumar"): shown to the model, never joined by code
         compact = lambda n: re.sub(r"[\s\-_.']", "", n)  # noqa: E731
         alike = sorted({f"{x} / {y}" for x in names_a for y in names_b if len(compact(x)) >= 4 and compact(x) == compact(y)})
@@ -316,6 +394,10 @@ def clues(a: Mention, b: Mention) -> list[str]:
     both = (intro_a & intro_b) - (names_a & names_b)
     if both and (a.introduced_as or b.introduced_as):
         out.append(f"introduced by another speaker under the same name: {', '.join(sorted(both))} (moderate support)")
+    for x, y in ((a, b), (b, a)):
+        name = named_to_them(x, y)
+        if name:
+            out.append(f"another speaker said the name {name} while speaking to {y.label} (moderate support)")
     if a.voice and b.voice and len(a.voice) == len(b.voice):
         sim = sum(x * y for x, y in zip(a.voice, b.voice))
         secs = min(a.voice_sec or 0, b.voice_sec or 0)
@@ -324,7 +406,24 @@ def clues(a: Mention, b: Mention) -> list[str]:
         out.append(f"voice prints: similarity {sim:.2f} from {secs:.0f}s of speech ({level} support)")
     if set(a.devices) & set(b.devices):
         out.append(f"same device: {', '.join(sorted(set(a.devices) & set(b.devices)))}")
+    linked = ((set(a.linked_contacts) | set(a.contacts)) & (set(b.linked_contacts) | set(b.contacts))) - (set(a.contacts) & set(b.contacts))
+    if linked:
+        out.append(f"a number linked to both, not given as both one's own: {', '.join(sorted(linked))} (weak support)")
+    if elsewhere_at_once(a, b):
+        out.append(f"seen at different places at times that overlap by more than the {CLOCK_DRIFT_SEC // 60} min the "
+                   f"clocks of two sources may differ (against)")
     return out
+
+
+def elsewhere_at_once(a: Mention, b: Mention) -> bool:
+    """Seen (not told of) at two different capture places on two different devices, at times that still overlap
+    after allowing for the clocks differing by up to CLOCK_DRIFT_SEC. A clue against, shown to the model; never a
+    hard fact - two names for one place cannot be told apart by code."""
+    if not (a.capture and b.capture and a.modality == b.modality == "video") or set(a.capture) & set(b.capture):
+        return False
+    if set(a.devices) & set(b.devices):
+        return False
+    return _overlap(a, b, -CLOCK_DRIFT_SEC)
 
 
 # ── edges and the graph ──────────────────────────────────────────────────────
@@ -384,10 +483,13 @@ class _Groups:
 
 def build_groups(mentions: list[Mention], edges: dict, different: dict) -> dict:
     """People from the edges. Strongest "same" first; one that would put two
-    people who cannot be the same together is not joined (a contradiction)."""
+    people who cannot be the same together is not joined (a contradiction).
+    Weak is weak both ways: a weak "same" joins nobody, and a weak "different" stops no join - it stays on
+    the edge for the report."""
     ids = [m.mention_id for m in mentions]
     groups = _Groups(ids)
-    blocked = {pair for pair in different} | {e["pair"] for e in edges.values() if e["relation"] == "different"}
+    blocked = {pair for pair in different} | {e["pair"] for e in edges.values()
+                                              if e["relation"] == "different" and e.get("strength") != "weak"}
     joined, possible, contradictions = [], [], []
     same = sorted((e for e in edges.values() if e["relation"] == "same"), key=lambda e: (-weight(e), e["pair"]))
     for e in same:
@@ -447,6 +549,11 @@ def to_result(case_id: str, mentions: list[Mention], edges: dict, built: dict, l
     entities, clusters, conflicts = [], [], []
     open_edges = [e for e in edges.values() if e["relation"] == "unresolved"] + \
                  [edges[p] for p in built["possibly_same"] if p in edges]
+    # "possibly the same person": two people who could still be joined - not a person and an account or device
+    # (a link, reported in links) and not two with nothing to compare (never joined, whatever is asked)
+    open_edges = [e for e in open_edges if e["a"] in by_id and e["b"] in by_id
+                  and by_id[e["a"]].entity_type == by_id[e["b"]].entity_type == PERSON
+                  and comparable(by_id[e["a"]], by_id[e["b"]])]
     for n, group in enumerate(built["groups"], 1):
         ms = [by_id[i] for i in group]
         obs = [o for m in ms for o in m.obs_ids]

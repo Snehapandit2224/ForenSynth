@@ -108,20 +108,39 @@ class Account:
     width: str                      # narrow | wide | none
     position: float = 0.0           # place inside its own file (video seconds, message order)
     note: str = ""                  # what the source could not see, or that it is poor
+    log: bool = False               # a line of a log: one row is one event, in the log's order
+    plan: bool = False              # a plan or schedule: what was meant to happen, not that it happened
+    planned_for: str = ""           # the time it was planned for
+    clock: str = ""                 # whose clock its time is on (a camera, a system); "" for a person's words
+    clock_checked: bool = True      # that clock was compared with a correct one (or it is not a device clock)
+    copy: bool = False              # a quoted or forwarded copy of an earlier message: not a new, independent account
+
+
+_TO_THE_SECOND = re.compile(r"\b\d{1,2}:\d{2}:\d{2}\b")
 
 
 def recalled_later(o: dict) -> bool:
-    """A person's own time for an earlier event, told a day or more after it."""
+    """A person's own time for an earlier event, told a day or more after it. A time to the second ("20:02:14")
+    is a record's - a call log, a chat export, a system - copied into the document, not anybody's memory."""
     if o.get("modality") == "video" or is_log(o) or o.get("fir_derived") or o.get("time_relation") == "now":
+        return False
+    if _TO_THE_SECOND.search(f"{o.get('time_text') or ''} {o.get('evidence') or ''}"):
         return False
     t, told = epoch(o.get("timestamp")), epoch(o.get("said_at") or o.get("written_at"))
     return t is not None and told is not None and told - t >= RECALLED_AFTER_SEC
 
 
+def clock_unchecked(o: dict) -> bool:
+    """Nobody compared this device's clock with a correct one. A clock seen to tick steadily
+    (time_source "verified_clock") can still be minutes off: only the manifest knows."""
+    return o.get("clock_status") in ("unverified", "unknown")
+
+
 def _slack(o: dict) -> float:
     basis = o.get("time_basis") or "unknown"
     device = o.get("modality") == "video" or is_log(o)
-    if o.get("time_source") == "verified_clock" or (o.get("clock_status") == "verified" and basis == "explicit" and device):
+    if (o.get("time_source") == "verified_clock" and not clock_unchecked(o)) or \
+            (o.get("clock_status") == "verified" and basis == "explicit" and device):
         return VERIFIED_SLACK
     if is_log(o) and basis == "explicit":
         return DEVICE_SLACK               # a log line's own time, clock not checked
@@ -192,8 +211,8 @@ def person_keys(er_result: dict) -> tuple[dict, dict]:
     return by_obs, people
 
 
-def build_accounts(observations: list[dict], er_result: dict) -> tuple[list[Account], dict]:
-    by_obs, people = person_keys(er_result)
+def label_resolver(observations: list[dict], er_result: dict, by_obs: dict, people: dict):
+    """(label, observation) -> person key, or None. A label means something only inside its own file."""
     label_in_file = {}
     # every label ER placed, in its file - also people who never act in it
     key_of_entity = {p["entity_id"]: k for k, p in people.items()}
@@ -207,28 +226,47 @@ def build_accounts(observations: list[dict], er_result: dict) -> tuple[list[Acco
 
     def person_of_label(label, o):
         return label_in_file.get((IG._key(o), label))
+    return person_of_label
+
+
+def build_accounts(observations: list[dict], er_result: dict) -> tuple[list[Account], dict]:
+    by_obs, people = person_keys(er_result)
+    person_of_label = label_resolver(observations, er_result, by_obs, people)
     out = []
     for n, o in enumerate(observations):
         oid = str(o.get("obs_id"))
-        lo, hi, width = window(o)
+        plan = o.get("time_relation") == "planned"
+        # a plan's time is when it was meant to happen, not when anything happened: no window of its own
+        lo, hi, width = (None, None, "none") if plan else window(o)
         actor = by_obs.get(oid)
         with_ = [k for k in (person_of_label(c, o) for c in o.get("co_entities") or []) if k and k != actor]
         others = [k for k in (person_of_label(c, o) for c in o.get("mentioned_entities") or []) if k and k != actor]
         tellers = [k for k in (person_of_label(o.get(f), o) for f in ("told_by", "reported_by") if o.get(f)) if k and k != actor]
+        device = o.get("modality") == "video" or is_log(o)
         note = "; ".join(x for x in [f"the camera cannot see {o['cannot_see']}" if o.get("cannot_see") else "",
-                                      "poor footage" if (o.get("footage_issue") or (o.get("footage_quality") or 1) < 0.5) else ""]
+                                      "poor footage" if (o.get("footage_issue") or (o.get("footage_quality") or 1) < 0.5) else "",
+                                      # the manifest: nobody compared this clock with a correct one
+                                      "clock not checked: may be minutes off" if device and clock_unchecked(o) else "",
+                                      # from the field agents' checks of the content against its own quote
+                                      "the content may say the opposite of its quote: read the quote"
+                                      if o.get("semantic_flags") else "",
+                                      "the source hedges this: not stated as fact" if o.get("hedged") else "",
+                                      "a quoted copy of an earlier message" if o.get("dependent_copy") else ""]
                          if x)
         out.append(Account(
             obs_id=oid, file=IG._key(o), modality=str(o.get("modality") or "?"), record=record_of(o, person_of_label),
             people=[k for k in [actor, *with_] if k], others=list(dict.fromkeys(x for x in others if x not in with_)),
-            tellers=list(dict.fromkeys(tellers)), note=note,
+            tellers=list(dict.fromkeys(tellers)), note=note, copy=bool(o.get("dependent_copy")),
             content=str(o.get("content") or "")[:300], quote=str(o.get("evidence") or "")[:200],
             event_type=str(o.get("event_type") or "OTHER"),
             place=o.get("event_location") or (None if o.get("location") in (None, "", "unspecified") else o.get("location")),
             how_known=str(o.get("how_known") or "not_stated"), fir=bool(o.get("fir_derived")),
             denial=bool({"denial", "alibi"} & set(o.get("tags") or [])), start=lo, end=hi,
             basis=str(o.get("time_basis") or "unknown"), width=width,
-            position=float(o.get("clip_start_sec") or 0) if o.get("modality") == "video" else float(n)))
+            clock=(str(o.get("device_id") or o.get("camera_label") or IG._key(o)) if device else ""),
+            clock_checked=not (device and clock_unchecked(o)),
+            position=float(o.get("clip_start_sec") or 0) if o.get("modality") == "video" else float(n),
+            plan=plan, planned_for=str(o.get("timestamp") or "") if plan else "", log=is_log(o)))
     return out, people
 
 
@@ -239,15 +277,28 @@ def accounts_hash(accounts: list[Account]) -> str:
 
 # ── certain facts ────────────────────────────────────────────────────────────
 
+def drift(a, b) -> float:
+    """How far two accounts' clocks may differ: none within one clock (one camera is exact against itself), up to
+    IG.CLOCK_DRIFT_SEC between two different device clocks when either was never checked."""
+    if not (getattr(a, "clock", "") and getattr(b, "clock", "")) or a.clock == b.clock:
+        return 0.0
+    return 0.0 if (a.clock_checked and b.clock_checked) else float(IG.CLOCK_DRIFT_SEC)
+
+
 def overlap(a, b) -> bool:
-    return a.start is not None and b.start is not None and a.start <= b.end and b.start <= a.end
+    d = drift(a, b)
+    return a.start is not None and b.start is not None and a.start - d <= b.end and b.start - d <= a.end
 
 
 def separate(a: Account, b: Account) -> str | None:
     """Why two accounts cannot be one event, or None."""
+    if a.plan != b.plan:
+        return "a plan is not the act it plans: it says what was meant to happen, not that it happened"
+    if a.denial != b.denial:
+        return "an account that says something did not happen is about that event, not the event"
     if a.start is not None and b.start is not None and not overlap(a, b):
         return "their times cannot overlap"
-    if a.file == b.file and a.modality in ("video", "log") and a.obs_id != b.obs_id:
+    if a.file == b.file and (a.modality == "video" or (a.log and b.log)) and a.obs_id != b.obs_id:
         return "two events of one recording or log: its reader told them apart"
     return None
 
@@ -384,8 +435,13 @@ def check_cause(order: nx.DiGraph, cause: str, effect: str) -> str | None:
 # ── sources and confidence ───────────────────────────────────────────────────
 
 def sources(members: list[Account]) -> list[str]:
-    """Independent sources behind an event. The FIR is never one of them."""
-    return sorted({m.record for m in members if not m.fir})
+    """Independent sources behind an event. The FIR is never one of them, and a quoted copy of an earlier message
+    adds none beside the others (alone it stands for the one message it copies)."""
+    own = {m.record for m in members if not m.fir and not getattr(m, "copy", False)}
+    if not own:
+        own = {f"copy:{m.record}" for m in members if not m.fir}
+        own = set(sorted(own)[:1])
+    return sorted(own)
 
 
 def basis(members: list[Account]) -> str:
@@ -422,8 +478,10 @@ def confidence(members: list[Account], conflict: bool, open_people: bool) -> flo
 
 def event_record(eid: str, members: list[Account], people: dict, conflict_note: str, open_people: set) -> dict:
     lo, hi, disagree = event_window(members)
-    lead = next((m for m in members if not m.fir and m.people), next((m for m in members if m.people), members[0]))
-    # the main person: from the best account that names someone, not the FIR's when another source names one
+    # the main person: from the best account that names someone (seen, timed - not an undated one placed in it),
+    # not the FIR's when another source names one
+    rank = sorted(members, key=lambda m: (m.fir, m.how_known != "saw", m.width != "narrow", m.start is None))
+    lead = next((m for m in rank if m.people), members[0])
     persons = list(dict.fromkeys(p for m in [lead, *members] for p in m.people))
     who = (people.get(lead.people[0]) if lead.people else None) or {}
     best = sorted(members, key=lambda m: (m.fir, m.how_known != "saw", m.width != "narrow"))[0]
@@ -474,11 +532,18 @@ def save_state(accounts, edges, built, order, causes) -> dict:
 
 def short(a: Account, people: dict) -> str:
     """One account for a prompt."""
-    when = "no time" if a.start is None else (f"{iso(a.start)[11:16]}-{iso(a.end)[11:16]} on {iso(a.start)[:10]}"
-                                               if a.width == "narrow" else f"sometime {iso(a.start)[:16]} - {iso(a.end)[:16]}")
+    if a.plan and a.planned_for:
+        when = f"planned for {a.planned_for[11:16]} on {a.planned_for[:10]}"
+    else:
+        when = "no time" if a.start is None else (f"{iso(a.start)[11:16]}-{iso(a.end)[11:16]} on {iso(a.start)[:10]}"
+                                                  if a.width == "narrow" else f"sometime {iso(a.start)[:16]} - {iso(a.end)[:16]}")
     who = ", ".join(people.get(p, {}).get("name", p) for p in a.people) or "nobody named"
     tail = f"; at {a.place}" if a.place else ""
+    there = ", ".join(people.get(p, {}).get("name", p) for p in a.others)
+    tail += f"; also there or acted on: {there}" if there else ""
     note = " (the FIR: an allegation)" if a.fir else " (told by somebody else)" if a.how_known == "was_told" else ""
+    note += " (a plan: says what was meant to happen, not that it happened)" if a.plan else ""
+    note += " (says it did NOT happen)" if a.denial else ""
     note += f" ({a.note})" if a.note else ""
     return f"{a.obs_id} [{a.modality}, {a.file}] {when}{tail} | {who} | {a.event_type}: {a.content}{note}"
 

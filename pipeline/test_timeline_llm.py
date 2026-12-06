@@ -356,6 +356,17 @@ def test_a_log_lines_time_is_a_device_time():
     assert EG._slack({**line, "doc_type": "account"}) == EG.STATED_SLACK     # a person writing "22:36"
 
 
+def test_a_ticking_clock_nobody_checked_is_not_exact():
+    """A burned-in clock seen to tick steadily can still be minutes off: exact only if the manifest says it was checked."""
+    clip = {"modality": "video", "time_basis": "explicit", "time_source": "verified_clock", "timestamp": "2026-11-20T09:17:10"}
+    assert EG._slack({**clip, "clock_status": "verified"}) == EG.VERIFIED_SLACK
+    assert EG._slack({**clip, "clock_status": "unverified"}) == EG.DEVICE_SLACK
+    assert EG._slack({**clip, "clock_status": "unknown"}) == EG.DEVICE_SLACK
+    from shared import time_reliability
+    assert time_reliability({**clip, "clock_status": "verified"}) == 1.0
+    assert time_reliability({**clip, "clock_status": "unverified"}) < 1.0
+
+
 def test_about_nine_is_approximate_from_any_source():
     for text in ("about 9", "around 8:45", "9-ish", "approx. 21:00"):
         assert EG._slack({"modality": "text", "time_basis": "explicit", "time_text": text}) == EG.APPROX_SLACK, text
@@ -375,6 +386,39 @@ def test_what_the_camera_cannot_see_is_shown():
     assert "the camera cannot see the bag's contents" in EG.short(a, EG.build_accounts([o], ER)[1])
 
 
+def test_a_plan_is_shown_as_a_plan_and_is_never_the_act():
+    plan = _o("O20", "unknown_person_1@ticket", "E9", "text", "2026-11-20T09:00:00", time_relation="planned",
+              content="a visit was scheduled", event_type="ARRIVE")
+    accounts, people = EG.build_accounts([OBS[3], plan], ER)
+    act, p = accounts
+    assert p.plan and p.start is None and p.width == "none"            # no window: nothing happened at 09:00
+    assert "planned for 09:00 on 2026-11-20" in EG.short(p, people) and "not that it happened" in EG.short(p, people)
+    assert EG.separate(act, p) and "plan" in EG.separate(act, p)
+    assert "never the same event as the act" in T.SAME_PROMPT and "never the same event as the act" in T.PLACE_PROMPT
+
+
+def test_a_denial_is_shown_and_is_never_the_act_it_denies():
+    no = _o("O21", "Ravi", "E9", "text", "2026-11-20T09:00:10", tags=["denial"], content="Ravi says he did not go in")
+    accounts, people = EG.build_accounts([OBS[3], no], ER)
+    assert "(says it did NOT happen)" in EG.short(accounts[1], people)
+    assert "did not happen" in EG.separate(accounts[0], accounts[1])
+
+
+def test_an_unchecked_clock_is_shown_to_the_model():
+    clip = {**OBS[0], "clock_status": "unverified"}
+    accounts, people = EG.build_accounts([clip, {**OBS[7], "clock_status": "verified"}], ER)
+    assert "clock not checked" in EG.short(accounts[0], people)
+    assert "clock not checked" not in EG.short(accounts[1], people)
+    assert "clock not checked" not in EG.short(EG.build_accounts([{**OBS[2], "clock_status": "unverified"}], ER)[0][0], people)  # a message
+
+
+def test_who_else_was_there_is_shown_as_the_source_extracted_it():
+    o = {**OBS[3], "mentioned_entities": ["unknown_person_A@E1"]}     # the camera's reader: A was there
+    accounts, people = EG.build_accounts([o, OBS[0]], ER)
+    line = EG.short(accounts[0], people)
+    assert "also there or acted on: Ravi" in line and "| unknown_person_B@E1 |" in line
+
+
 # ── a time recalled days later is a wide window ────────────────────────────────
 def test_a_time_recalled_days_later_is_wider_but_not_the_firs_or_a_devices():
     told = {"modality": "audio", "timestamp": "2026-11-20T09:30:00", "time_basis": "explicit", "time_text": "around nine-thirty",
@@ -390,3 +434,118 @@ def test_a_time_recalled_days_later_is_wider_but_not_the_firs_or_a_devices():
     log = {"modality": "text", "doc_type": "log", "timestamp": "2026-11-20T09:03:41", "time_basis": "explicit",
            "written_at": "2026-11-23T10:00:00", "time_text": "09:03:41"}
     assert not EG.recalled_later(log)
+
+
+# ── answers must cite both sides; candidates are relevant ones ──────────────────
+class OnlyTheEvent(Script):
+    """Places every account, citing only the event's observation - never the account itself."""
+    def ask(self, system, user, max_tokens=0, schema=None):
+        if system == T.PLACE_PROMPT:
+            m = re.search(r"^(E\d+):\n  (O\d+)", user, re.M)
+            return {"event": m.group(1), "strength": "strong", "for": [f"{m.group(2)}: fits"], "against": []}
+        return super().ask(system, user, max_tokens, schema)
+
+
+def test_an_account_placed_by_a_reason_that_never_mentions_it_is_not_placed():
+    res = _run(OnlyTheEvent())
+    assert all(len(e["obs_ids"]) == 1 or "O7" not in e["obs_ids"] for e in res["events"])   # O7 (undated) stays alone
+    assert _event_with(res, "O7")["obs_ids"] == ["O7"]
+
+
+def test_a_group_keeps_only_the_accounts_its_reasons_cite():
+    class Partial(Script):
+        def ask(self, system, user, max_tokens=0, schema=None):
+            if system == T.SAME_PROMPT and {"O1", "O2", "O3"} <= set(re.findall(r"\bO\d+\b", user)):
+                return {"groups": [{"accounts": ["O1", "O2", "O3"], "strength": "strong", "for": ["O1, O2: same moment"], "against": []}]}
+            return super().ask(system, user, max_tokens, schema)
+    res = _run(Partial())
+    assert set(_event_with(res, "O1")["obs_ids"]) >= {"O1", "O2"} and "O3" not in _event_with(res, "O1")["obs_ids"]
+
+
+def test_two_rows_of_one_log_are_two_events_in_the_logs_order():
+    rows = [_o("O30", "ATM_1", "E9", "text", "2026-11-20T09:02:05", doc_type="log", device_id="ATM_1", content="TOP_HATCH_OPEN"),
+            _o("O31", "ATM_1", "E9", "text", "2026-11-20T09:02:06", doc_type="log", device_id="ATM_1", content="OUT_OF_SERVICE")]
+    a, b = EG.build_accounts(rows, ER)[0]
+    assert a.log and EG.separate(a, b) == "two events of one recording or log: its reader told them apart"
+    res = T.run(rows, ER, "C1", Script(groups=(("O30", "O31"),)), [])
+    e30, e31 = _event_with(res, "O30"), _event_with(res, "O31")
+    assert e30["event_id"] != e31["event_id"]
+    assert any(x["source"] == e30["event_id"] and x["target"] == e31["event_id"] for x in res["timeline_graph"]["edges"])
+
+
+def test_a_time_to_the_second_in_a_later_document_is_a_records_not_a_memory():
+    row = {"modality": "text", "timestamp": "2026-11-19T20:02:14", "time_basis": "explicit", "time_text": "20:02:14",
+           "evidence": "19/11/2026  20:02:14  Outgoing", "written_at": "2026-11-24T13:00:00"}
+    assert not EG.recalled_later(row) and EG._slack(row) == EG.STATED_SLACK
+    told = {**row, "time_text": "at 8 pm", "evidence": "he called me at 8 pm"}
+    assert EG.recalled_later(told)
+
+
+def test_cause_questions_are_not_spent_on_moments_of_one_clip():
+    obs = [_o("O40", "A", "E1", "video", "2026-11-20T09:00:00", device_id="CAM_1", clip_start_sec=0, time_source="verified_clock"),
+           _o("O41", "A", "E1", "video", "2026-11-20T09:00:05", device_id="CAM_1", clip_start_sec=5, time_source="verified_clock"),
+           _o("O42", "A", "E5", "text", "2026-11-20T09:30:00", content="A reported the door broken")]
+    er = {"canonical_entities": [{"entity_id": "ENT_1", "primary_alias": "A", "aliases": ["A"], "sources": ["O40", "O41", "O42"]}]}
+    b = T.Builder(obs, er, T.CachedLLM(None))
+    pairs = [(set(b.ev[x]["members"]), set(b.ev[y]["members"])) for x, y in b.cause_pairs()]
+    assert ({"O40"}, {"O41"}) not in pairs and pairs and pairs[0][1] == {"O42"}
+
+
+def test_an_account_naming_nobody_and_nowhere_is_offered_only_events_about_the_same_things():
+    obs = OBS + [_o("O50", "nobody", "E9", "text", "", time_basis="unknown", content="the dispatch confirmed the ticket number")]
+    er = {**ER, "canonical_entities": ER["canonical_entities"] + [{"entity_id": "ENT_9", "primary_alias": "nobody", "aliases": ["nobody"], "sources": []}]}
+    b = T.Builder(obs, er, T.CachedLLM(None))
+    asked = []
+    b.ask = lambda system, user, fmt, check, item="", step="": asked.append(user) if system == T.PLACE_PROMPT and "O50" in user.split("EVENTS")[0] else None
+    b.place_round()
+    assert not asked                                    # no event shares anything with it: not asked at all
+
+
+def test_a_claim_with_no_time_and_nobody_named_gets_events_about_the_same_things():
+    obs = OBS + [_o("O60", "ATM_1", "E9", "text", "2026-11-20T09:04:30", doc_type="log", device_id="ATM_1",
+                    content="CASSETTE_REMOVED CST2 logical_count=480")]
+    claim = {"claim_id": "C9", "claim": "480 notes were taken from cassette CST2.", "question": "Was cash taken?", "fir_obs_ids": []}
+    res = T.run(obs, ER, "C1", Script(claim={"C9": ("supported", ["O60"])}), [claim])
+    got = res["claims_tested"][0]
+    assert got["status"] == "supported" and any("O60" in e for e in [str(res["events"])])
+
+
+def test_the_main_person_is_from_the_best_account_not_an_undated_one_placed_in_it():
+    acc = [EG.Account("O1", "E9", "text", "r", ["P_doc"], [], [], "the doctor advised rest", "", "OTHER", None, "saw", False, False,
+                      None, None, "unknown", "none"),
+           EG.Account("O2", "E9", "text", "r", ["P_pat"], [], [], "the patient registered at 09:05", "", "ARRIVE", None, "saw", False,
+                      False, 100.0, 400.0, "explicit", "narrow")]
+    people = {"P_doc": {"entity_id": "ENT_D", "name": "Doctor"}, "P_pat": {"entity_id": "ENT_P", "name": "Patient"}}
+    assert EG.event_record("E1", acc, people, "", set())["primary_alias"] == "Patient"
+
+
+def test_questions_left_unasked_when_the_call_limit_is_reached_are_said_in_the_output(monkeypatch):
+    monkeypatch.setattr(T, "MAX_CALLS", 1)
+    res = _run(Script())
+    meta = res.get("metadata") or res.get("processing_metadata") or res
+    assert meta["call_limit_reached"] and meta["unanswered_questions"]
+
+
+def test_a_rare_shared_word_outweighs_everyday_ones():
+    obs = [_o(f"O{70 + i}", "ATM_1", "E9", "text", f"2026-11-20T08:{10 + i}:00", doc_type="log", device_id="ATM_1",
+              content=f"NOTES_TAKEN count={5 + i}") for i in range(12)]
+    obs.append(_o("O90", "ATM_1", "E9", "text", "2026-11-20T09:04:00", doc_type="log", device_id="ATM_1",
+                  content="CASSETTE_REMOVED CST2 logical_count=480"))
+    b = T.Builder(obs, ER, T.CachedLLM(None))
+    claim = "480 notes were taken"
+    best = max(b.events, key=lambda e: b.about(claim, e["id"]))
+    assert best["members"] == ["O90"] and b.about(claim, best["id"]) >= b.enough
+
+
+def test_the_cause_question_for_two_sources_is_about_the_rows_that_share_the_most():
+    obs = [_o("O80", "ATM_1", "E5", "text", "2026-11-19T14:20:33", doc_type="log", device_id="ATM_1",
+              content="ATM_1: DISPENSE_FAULT CST2 PICK_FAILURE"),
+           _o("O81", "ATM_1", "E5", "text", "2026-11-19T14:20:50", doc_type="log", device_id="ATM_1",
+              content="ATM_1: NOTES_PRESENTED count=25"),
+           _o("O82", "ATM_1", "E7", "text", "2026-11-19T14:35:00", doc_type="log", device_id="TICKETS",
+              content="ATM_1: HOST_TICKET_RAISED fault=CST2_PICK_FAILURE")]
+    er = {"canonical_entities": [{"entity_id": "ENT_1", "primary_alias": "ATM_1", "aliases": ["ATM_1"], "entity_type": "device",
+                                  "sources": ["O80", "O81", "O82"]}]}
+    b = T.Builder(obs, er, T.CachedLLM(None))
+    first = b.cause_pairs()[0]
+    assert (b.ev[first[0]]["members"], b.ev[first[1]]["members"]) == (["O80"], ["O82"])

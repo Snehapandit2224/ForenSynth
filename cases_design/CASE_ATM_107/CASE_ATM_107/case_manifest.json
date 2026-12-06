@@ -23,7 +23,7 @@
       "clock_offset_sec": null,
       "camera_view": "ATM booth door, the chair beside it and the footpath, seen from above",
       "note": "copied from the building's DVR by the building manager",
-      "sha256": null
+      "sha256": "bddf8b8a33ba64a6161cd9d2fae284832ee9612197d1a728a343c580c25c0990"
     },
     {
       "evidence_id": "E3",
@@ -37,7 +37,7 @@
       "clock_offset_sec": null,
       "camera_view": "ATM booth door, the chair beside it and the footpath, seen from above",
       "note": "copied from the building's DVR by the building manager",
-      "sha256": null
+      "sha256": "1b24c82795d052c09fb07122a5e65aa5bd36061ee63a28ab2dfda48895c880d3"
     },
     {
       "evidence_id": "E4",
@@ -51,7 +51,7 @@
       "clock_offset_sec": 0,
       "camera_view": "the shop's parking strip, the road and the ATM booth front across the road, about 30 m away",
       "note": "shop DVR clock checked against a phone at collection",
-      "sha256": null
+      "sha256": "a6afa87e27c2263f501df338123628be83cac29f8bc5ca62a22965f38cec07f1"
     },
     {
       "evidence_id": "E5",
@@ -127,7 +127,7 @@
       "clock_offset_sec": 0,
       "recording_type": "interview",
       "language": "en",
-      "sha256": null
+      "sha256": "74bcaa5f8b63a68edf6344442b81c2ebbc27099e529b72a5a7ecccf362fcdeda"
     },
     {
       "evidence_id": "E11",

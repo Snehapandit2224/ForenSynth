@@ -185,7 +185,8 @@ def two_places(case: Case, entity_id: str) -> list[str]:
     return out[:3]
 
 
-def select_items(case: Case, max_items: int = MAX_ITEMS) -> list[Item]:
+def select_items(case: Case, max_items: int = MAX_ITEMS, keep=None) -> list[Item]:
+    """keep(item) -> False leaves an item out before the cap (a later round asks only what changed)."""
     items: list[Item] = []
     suspects, at_stake = case.suspects(), case.claim_events()
 
@@ -235,10 +236,12 @@ def select_items(case: Case, max_items: int = MAX_ITEMS) -> list[Item]:
         if a and b:
             items.append(Item("order", 2, stable_id("order", a["obs_ids"], b["obs_ids"]), {"edge": x}))
 
-    # claim results: every supported or contradicted
+    # claim results: every supported or contradicted first; not tested and unresolved after them (evidence it missed,
+    # or a settled answer left open), within the cap
     for c in case.tl.get("claims_tested", []):
-        if c.get("status") in ("supported", "contradicted"):
-            items.append(Item("claim", 1, stable_id("claim", c.get("claim_id")), {"claim": c}))
+        if c.get("status") in ("supported", "contradicted", "not_tested", "unresolved"):
+            tier = 1 if c.get("status") in ("supported", "contradicted") else 2
+            items.append(Item("claim", tier, stable_id("claim", c.get("claim_id")), {"claim": c}))
 
     # roles: every suspect; every role resting only on the FIR; every role that differs from the FIR's
     for p in case.roles.get("people", []):
@@ -250,6 +253,8 @@ def select_items(case: Case, max_items: int = MAX_ITEMS) -> list[Item]:
             items.append(Item("role_vs_fir", 1, stable_id("role_vs_fir", ent.get("mention_ids", [p["entity_id"]])),
                               {"person": p, "alleged": sorted(alleged)}))
 
+    if keep is not None:
+        items = [i for i in items if keep(i)]
     items.sort(key=lambda i: (i.tier, i.about, i.key))
     # order pairs go ORDERS_PER_CALL to a call: count them that way against the cap
     chosen, used, orders = [], 0, 0

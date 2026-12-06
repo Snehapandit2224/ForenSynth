@@ -49,13 +49,20 @@ class Script:
         self.users = []
 
     def ask(self, system, user, max_tokens=0, schema=None):
+        if system == C.SWEEP_PROMPT:                 # the claim sweep: no index event linked unless a test says so
+            claims = re.findall(r"^(C\w*\d+\w*):", user.split("CLAIMS:")[1], re.M)
+            self.users.append(("sweep", user))
+            return {"links": [{"claim": c, "events": list(getattr(self, "sweep_links", {}).get(c, [])),
+                               "why": getattr(self, "sweep_why", "")} for c in claims]}
         about = {C.IDENTITY_PROMPT: "identity", C.SAME_EVENT_PROMPT: "same_event", C.CAUSE_PROMPT: "cause",
                  C.CLAIM_PROMPT: "claim", C.ROLE_PROMPT: "role", C.ORDER_PROMPT: "order", C.STORY_PROMPT: "story",
                  C.ROLE_VS_FIR_PROMPT: "role_vs_fir"}[system]
         self.users.append((about, user))
         o = self.cite or re.findall(r"\bO\d+\b", user)[0]
         verdict, strength = self.answers.get(about, ("holds", "moderate"))
-        one = {"case_against": [f"{o}: the case against"], "verdict": verdict, "strength": strength,
+        one = {"case_against": [f"{o}: the case against"], "case_for": [f"{o}: the case for"], "verdict": verdict,
+               "strength": strength, "kind": "uncertainty" if verdict == "doubtful" else "error" if verdict == "wrong" else "none",
+               "missed_events": [],
                "objection": f"{o}: it does not fit" if verdict != "holds" else "", "separate": self.separate}
         if about == "order":
             return {"pairs": [{"pair": q, **one} for q in re.findall(r"^(Q\d+):", user, re.M)]}

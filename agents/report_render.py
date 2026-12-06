@@ -21,6 +21,14 @@ TONES = {"warn": "#9b2c2c", "claim": "#7a5c00", "decision": "#1f4e79", "info": "
 # HTML
 # =============================================================================
 
+def settings_line(st: dict) -> str:
+    """The run's settings in words: the profile, batch sizes and whether the Critique reran only what changed."""
+    batches = {k.replace("FORENSYNTH_", "").replace("_BATCH", "").lower(): v for k, v in st.items() if k.endswith("_BATCH")}
+    off = all(str(v) == "1" for v in batches.values())
+    return (f"profile {st.get('profile') or '-'}; batching " + ("off" if off else ", ".join(f"{k} {v}" for k, v in batches.items()))
+            + f"; targeted Critique reruns {'on' if str(st.get('FORENSYNTH_CRITIQUE_TARGETED')) == '1' else 'off'}")
+
+
 def _e(x) -> str:
     return html.escape(str(x if x is not None else ""))
 
@@ -147,13 +155,14 @@ def to_html(model: dict) -> str:
                         f'<tbody>{rows}</tbody></table></div>')
             continue
         body.append(f'<h2 id="s-{s["id"]}">{_e(s["title"])}</h2>{extra}' + "".join(_block(b, model) for b in s["blocks"]))
+    settings = f'<p class="muted">Settings: {_e(settings_line(g["settings"]))}</p>' if g.get("settings") else ""
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>ForenSynth report - {_e(model["case_id"])}</title><style>{CSS}</style></head><body>'
             f'<h1>ForenSynth report - {_e(model["case_id"])}</h1><p class="muted">Generated {_e(model["generated_at"])}. '
             f'{_e(model["disclaimer"])}</p>'
             f'<div class="box" style="border-color:{TONES["warn" if g["status"] == "AMBIGUOUS" else "decision"]}"><b>{_e(g["status"])}</b>'
             f' - {_e(g["why"])}</div><div class="glance">{glance}</div>'
-            f'<p class="muted">Models: {_e(", ".join(g["models"]) or "none")}</p>'
+            f'<p class="muted">Models: {_e(", ".join(g["models"]) or "none")}</p>{settings}'
             f'<nav class="toc"><h2>Contents</h2>{toc}</nav>{"".join(body)}<script>{JS}</script></body></html>')
 
 

@@ -27,10 +27,16 @@ output/
 # Evidence media for new cases (126 MB, its own git repo): kept out of this repo
 Evidence Generation 2/
 
-# Answer keys: the system must never see them, and they give away the solution
+# Answer keys and ground truth: the system must never see them, and they give away the solution
 *Ground Truth*.docx
 *_answer_key.json
+*_answer_key_with_scoring.json
 answer_keys/
+ground_truth/
+*_ground_truth.*
+
+# A designed case's own evidence media is part of the case: kept, so the case can be run after a pull
+!cases_design/*/*/video/*.mp4
 
 # Research paper (unpublished)
 ForenSynth_Research_Paper*.docx
@@ -68,3 +74,6 @@ Thumbs.db
 
 # Jupyter
 .ipynb_checkpoints/
+
+# Stray media in the project root (a case keeps its own media in its folder)
+/*.wav

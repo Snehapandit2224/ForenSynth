@@ -1,0 +1,57 @@
+{
+  "case_id": "SCN_PARCEL",
+  "timezone": "+00:00",
+  "evidence": [
+    {
+      "evidence_id": "E1",
+      "path": "fir.txt",
+      "modality": "fir",
+      "source": "fir",
+      "written_time": "2027-06-10T18:20:00+00:00",
+      "sha256": "aeb2b10fdfe53b6c38ff5b92c9309db5d480368a2bd61c38415e7e81315facaa"
+    },
+    {
+      "evidence_id": "E2",
+      "path": "text/courier_app_log.csv",
+      "modality": "text",
+      "source": "courier_app_log",
+      "doc_type": "log",
+      "device_id": "SWIFTBOX_HANDSET_K7",
+      "clock_status": "verified",
+      "clock_offset_sec": 0,
+      "note": "handset time is network time; exported by the courier company",
+      "sha256": "27fe48d4908cabfbc4dcabb0724a685b49f82e5fe3193aa243b422d7b22ba25d"
+    },
+    {
+      "evidence_id": "E3",
+      "path": "text/statement_neighbour.txt",
+      "modality": "text",
+      "source": "statement",
+      "doc_type": "witness_statement",
+      "written_time": "2027-06-11T10:00:00+00:00",
+      "sha256": "0c098a2321592b7667caa53433cca8117e036afb0e6fd66e420f0d66b730b900"
+    },
+    {
+      "evidence_id": "E4",
+      "path": "text/support_chat.txt",
+      "modality": "text",
+      "source": "chat",
+      "doc_type": "chat",
+      "note": "exported by the informant",
+      "sha256": "bfef13a841e780e4a1b242f40fe00ab8d2359e83c8c01a49d78b45377d538d11"
+    },
+    {
+      "evidence_id": "E5",
+      "path": "text/doorbell_events.csv",
+      "modality": "text",
+      "source": "doorbell_log",
+      "doc_type": "log",
+      "device_id": "DOORBELL_12",
+      "capture_location": "front door of 12 Linden Close",
+      "clock_status": "unverified",
+      "clock_offset_sec": null,
+      "note": "exported from the doorbell app",
+      "sha256": "29c4fbc7fb10d8b6796145f719c6b3d4227adce8f11d9009265d2894a4dd26db"
+    }
+  ]
+}

@@ -568,6 +568,18 @@ def test_a_loss_that_was_an_organisations_makes_it_the_victim_and_the_informant_
     assert F.extract_record("C", text, "t.txt", invented)["anchors"]["informant"]["relation_to_incident"] == "victim"
 
 
+def test_er_is_told_which_statements_name_no_doer_and_what_a_doer_is():
+    story = {**STORY, "Mohan Lal, told me": lambda n: [
+        _st(n, "Mohan Lal, told me", "Mohan Lal saw two men near the shutter.", ["P5"], event_type="SEE")]}
+    _, _, obs = _run(story=story)
+    found = _find(obs, "shutter broken")
+    assert found["actor_stated"] is False                                    # a label, not a person for ER
+    saw = _find(obs, "Mohan Lal saw")
+    assert saw["actor_stated"] is True and saw["described_as"] == "guard"    # what the account says he is
+    locked = _find(obs, "locked the shop")
+    assert "described_as" not in locked                                      # "informant" is a part in the FIR
+
+
 def test_a_fact_with_nobody_doing_it_gets_no_invented_actor():
     people = [{"id": "P1", "name": "Asha", "informant": True}]
     s = {"actors": ["P1"], "others": [], "quote": "Rs. 2,40,000 is missing.", "role": "witness"}

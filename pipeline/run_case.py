@@ -99,7 +99,9 @@ def main():
     if args.input and args.manifest:
         p.error("--input is a ready-made case; --manifest builds one")
 
-    llm = not args.no_llm and bool(os.environ.get("GROQ_API_KEY", ""))
+    # the field agents' Groq keys: each agent's own (GROQ_FIR_API_KEY ...) or the shared GROQ_API_KEY
+    llm = not args.no_llm and any(os.environ.get(n, "").strip() for n in (
+        "GROQ_API_KEY", "GROQ_FIR_API_KEY", "GROQ_TEXT_API_KEY", "GROQ_AUDIO_API_KEY"))
     out = Path(args.output)
     evidence = {"fir": args.fir, "text": args.text_inputs,
                 "audio_manifest": args.audio_manifest, "obs_files": args.obs_files,

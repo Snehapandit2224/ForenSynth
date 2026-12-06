@@ -1,0 +1,27 @@
+{
+  "_about": [
+    "Execution profiles: FORENSYNTH_PROFILE=baseline | optimized (default baseline).",
+    "Precedence: a variable exported in the shell > the profile > .env. So a profile is never silently undone by",
+    "the batching lines in .env, and one setting can still be changed for one run from the shell.",
+    "baseline: one question per call everywhere and a full Critique every round: the reference for benchmarks.",
+    "optimized: batching, token-bounded Critique batches, targeted Critique reruns. Item-level caching and",
+    "dependency-aware invalidation are always on (they never change an answer, only whether it is asked again).",
+    "Batching saves requests, not tokens in proportion: each batch repeats its header and the answers are as long."
+  ],
+  "baseline": {
+    "FORENSYNTH_PLACE_BATCH": "1",
+    "FORENSYNTH_CLAIM_BATCH": "1",
+    "FORENSYNTH_ER_TARGET_BATCH": "1",
+    "FORENSYNTH_ROLE_BATCH": "1",
+    "FORENSYNTH_CRITIQUE_BATCH": "1",
+    "FORENSYNTH_CRITIQUE_TARGETED": "0"
+  },
+  "optimized": {
+    "FORENSYNTH_PLACE_BATCH": "4",
+    "FORENSYNTH_CLAIM_BATCH": "4",
+    "FORENSYNTH_ER_TARGET_BATCH": "3",
+    "FORENSYNTH_ROLE_BATCH": "3",
+    "FORENSYNTH_CRITIQUE_BATCH": "3",
+    "FORENSYNTH_CRITIQUE_TARGETED": "1"
+  }
+}

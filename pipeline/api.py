@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sqlite3
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -46,6 +47,9 @@ EVIDENCE_KINDS = {
     "fir":   {".txt"},                           # fir_agent.py - anchors the case
     "ground_truth": {".json"},                   # the case's ground truth - scored after the run, if given
 }
+# a case folder: its one case_manifest.json and the files it lists, kept in their folders
+MANIFEST_NAME = "case_manifest.json"
+CASE_FOLDER_EXTENSIONS = {".json", ".txt", ".md", ".eml", ".csv", ".log"} | AUDIO_EXTENSIONS | EVIDENCE_KINDS["video"]
 _SAFE_ID       = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _SAFE_FILENAME = re.compile(r"[A-Za-z0-9 ._()-]{1,128}")
 
@@ -98,6 +102,7 @@ class RunCaseRequest(BaseModel):
     analyse_video: bool = False      # video agent is unverified: off unless asked
     fir_file: Optional[str] = None   # the FIR (.txt): anchors the case (time window, people, place)
     ground_truth_file: Optional[str] = None  # the case's ground truth: the run is scored against it
+    manifest: bool = False           # the case folder uploaded with /api/upload-case-file: run from its manifest
     no_llm: bool = False
 
 
@@ -133,6 +138,11 @@ def _build_result(case_id: str, obs_data: dict, no_llm: bool) -> dict:
         "SELECT full_json FROM timeline_runs WHERE case_id=? ORDER BY id DESC LIMIT 1",
         (case_id,),
     ).fetchone()
+    try:
+        kept_rows = {r["critique_version"]: r for r in conn.execute(
+            "SELECT critique_version, er_json, tl_json FROM round_results WHERE case_id=?", (case_id,))}
+    except sqlite3.OperationalError:             # a database from before round snapshots
+        kept_rows = {}
     critique_rows = conn.execute(
         "SELECT full_json FROM critique_runs WHERE case_id=? ORDER BY id",
         (case_id,),
@@ -155,8 +165,13 @@ def _build_result(case_id: str, obs_data: dict, no_llm: bool) -> dict:
     critiques = [json.loads(r["full_json"]) for r in critique_rows]
     showrunners = [json.loads(r["full_json"]) for r in showrunner_rows]
 
-    last_critique = critiques[-1] if critiques else {}
     last_showrunner = showrunners[-1]
+    # the final result is the round the Showrunner kept (no step backwards), which need not be the last
+    kept = (last_showrunner.get("final_versions") or {}).get("critique")
+    if kept in kept_rows:
+        er, tl = json.loads(kept_rows[kept]["er_json"]), json.loads(kept_rows[kept]["tl_json"])
+    last_critique = next((c for c in critiques if kept and c.get("critique_version") == kept),
+                         critiques[-1] if critiques else {})
 
     er_entities = []
     for ent in er.get("canonical_entities", []):
@@ -207,8 +222,10 @@ def run_pipeline(req: RunPipelineRequest):
 
     child_env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
     if req.no_llm:
-        child_env["GROQ_API_KEY"] = ""
-        child_env["Timeline_Key"] = ""
+        for _k in ("GROQ_API_KEY", "GROQ_FIR_API_KEY", "GROQ_TEXT_API_KEY", "GROQ_AUDIO_API_KEY", "GROQ_CRITIQUE_API_KEY", "GROQ_CRITIQUE_BACKUP_API_KEY",
+                   "GEMINI_API_KEY", "GEMINI_BRIEF_API_KEY", "GEMINI_ER_API_KEY", "GEMINI_TIMELINE_API_KEY",
+                   "GEMINI_ROLES_API_KEY", "GEMINI_VIDEO_API_KEY", "Timeline_Key"):
+            child_env[_k] = ""                     # no LLM: no key reaches the child
 
     proc = subprocess.run(
         cmd, capture_output=True, text=True, encoding="utf-8",
@@ -372,6 +389,60 @@ async def upload_evidence(case_id: str, kind: str, filename: str, request: Reque
     return {"kind": kind, "filename": name, "bytes": len(data)}
 
 
+def _case_folder(case_id: str) -> Path:
+    if not _SAFE_ID.fullmatch(case_id or ""):
+        raise HTTPException(status_code=400, detail="case_id may only contain letters, digits, '_' and '-'")
+    return UPLOAD_DIR / "case_folders" / case_id
+
+
+def _folder_path(case_id: str, rel: str) -> Path:
+    """A file's place in the uploaded case folder: relative, no '..', safe names, an evidence extension."""
+    parts = [x for x in str(rel or "").replace("\\", "/").split("/") if x not in ("", ".")]
+    absolute = str(rel or "").replace("\\", "/").startswith("/")
+    if absolute or not parts or any(x == ".." or not _SAFE_FILENAME.fullmatch(x) for x in parts) or ":" in str(rel):
+        raise HTTPException(status_code=400, detail=f"Not a safe path inside the case folder: {rel}")
+    if Path(parts[-1]).suffix.lower() not in CASE_FOLDER_EXTENSIONS:
+        raise HTTPException(status_code=400, detail=f"Unsupported file in the case folder: {rel}")
+    root = _case_folder(case_id).resolve()
+    path = root.joinpath(*parts).resolve()
+    if root not in path.parents:
+        raise HTTPException(status_code=400, detail=f"Not a safe path inside the case folder: {rel}")
+    return path
+
+
+@app.post("/api/upload-case-file")
+async def upload_case_file(case_id: str, path: str, request: Request, reset: bool = False):
+    """Store one file of a case folder (request body = its bytes) at its path relative to the folder that holds
+    case_manifest.json. reset=true (the first file) clears what an earlier upload of this case left."""
+    target = _folder_path(case_id, path)
+    data = await request.body()
+    if not data:
+        raise HTTPException(status_code=400, detail=f"Empty upload: {path}")
+    if reset and _case_folder(case_id).exists():
+        shutil.rmtree(_case_folder(case_id))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    return {"path": path, "bytes": len(data)}
+
+
+def _manifest_run(case_id: str) -> tuple[Path, dict]:
+    """The uploaded case folder's manifest, checked: one manifest, its case ID, every listed file present."""
+    manifest = _case_folder(case_id) / MANIFEST_NAME
+    if not manifest.is_file():
+        raise HTTPException(status_code=400, detail=f"No {MANIFEST_NAME} was uploaded for {case_id}")
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(status_code=400, detail=f"{MANIFEST_NAME} is not valid JSON")
+    if data.get("case_id") != case_id:
+        raise HTTPException(status_code=400, detail=f"The manifest's case ID is {data.get('case_id')!r}, not {case_id!r}")
+    missing = [e.get("path") for e in data.get("evidence") or [] if not (manifest.parent / str(e.get("path") or "")).is_file()]
+    if not data.get("evidence") or missing:
+        raise HTTPException(status_code=400, detail="The manifest lists no evidence" if not data.get("evidence")
+                            else f"Files the manifest lists were not uploaded: {', '.join(map(str, missing[:5]))}")
+    return manifest, data
+
+
 @app.post("/api/run-case")
 def run_case(req: RunCaseRequest):
     """Run one case from any mix of uploaded evidence.
@@ -395,19 +466,31 @@ def run_case(req: RunCaseRequest):
         if not clip.start_time.strip() or not clip.location.strip():
             raise HTTPException(status_code=400, detail=f"{clip.filename}: start time and location are required")
 
-    run_video = bool(video_paths) and req.analyse_video
+    manifest_path, manifest_data = _manifest_run(req.case_id) if req.manifest else (None, None)
+    if manifest_path and (obs_paths or text_paths or video_paths or fir_path or req.audio):
+        raise HTTPException(status_code=400, detail="A case run from its manifest uses only the files the manifest "
+                                                    "lists: remove the other evidence.")
+    has_video = bool(manifest_data) and any(e.get("modality") == "video" for e in manifest_data["evidence"])
+    run_video = (bool(video_paths) or has_video) and req.analyse_video
     warnings: list[str] = []
+    if has_video and not run_video:
+        warnings.append("The manifest lists video, but it was not analysed (tick 'Analyse video').")
     if video_paths and not run_video:
         warnings.append(f"{len(video_paths)} video clip(s) stored but not analysed "
                         "(tick 'Analyse video' to run the video agent).")
-    if not (obs_paths or text_paths or req.audio or run_video or fir_path):
+    if not (manifest_path or obs_paths or text_paths or req.audio or run_video or fir_path):
         raise HTTPException(status_code=400, detail="No evidence to analyse: add an FIR, an obs_only file, "
                                                     "text documents, audio recordings, "
                                                     "or enable video analysis.")
 
     cmd = [PYTHON, RUN_CASE, "--output", str(_root / "output")]
     raw_evidence = bool(text_paths or req.audio or run_video or fir_path)
-    if len(obs_paths) == 1 and not raw_evidence:
+    if manifest_path:
+        case_id = req.case_id
+        cmd += ["--case", case_id, "--manifest", str(manifest_path)]
+        if run_video:
+            cmd.append("--enable-video")
+    elif len(obs_paths) == 1 and not raw_evidence:
         case_id = json.loads(obs_paths[0].read_text(encoding="utf-8-sig")).get("case_id") or req.case_id
         if case_id != req.case_id:
             warnings.append(f"Used the case ID inside {obs_paths[0].name} ({case_id}).")
@@ -443,8 +526,10 @@ def run_case(req: RunCaseRequest):
     _wipe_case(case_id)
     child_env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
     if req.no_llm:
-        child_env["GROQ_API_KEY"] = ""
-        child_env["Timeline_Key"] = ""
+        for _k in ("GROQ_API_KEY", "GROQ_FIR_API_KEY", "GROQ_TEXT_API_KEY", "GROQ_AUDIO_API_KEY", "GROQ_CRITIQUE_API_KEY", "GROQ_CRITIQUE_BACKUP_API_KEY",
+                   "GEMINI_API_KEY", "GEMINI_BRIEF_API_KEY", "GEMINI_ER_API_KEY", "GEMINI_TIMELINE_API_KEY",
+                   "GEMINI_ROLES_API_KEY", "GEMINI_VIDEO_API_KEY", "Timeline_Key"):
+            child_env[_k] = ""                     # no LLM: no key reaches the child
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                           cwd=str(_root), env=child_env)
     if proc.returncode != 0:
@@ -465,6 +550,7 @@ def run_case(req: RunCaseRequest):
         "video_analysed": run_video,
         "fir_file": fir_path.name if fir_path else None,
         "ground_truth_file": gt_path.name if gt_path else None,
+        "manifest_files": [e.get("path") for e in (manifest_data or {}).get("evidence", [])],
     }
     if gt_path:
         result["evaluation"], result["evaluation_error"] = _evaluate(

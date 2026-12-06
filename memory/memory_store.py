@@ -348,7 +348,9 @@ class ForenSynthMemory:
     )
     # the analysis agents' trails go with their results; the intake's (FIR,
     # case brief, extractors) were made before the reset and stay
-    _ANALYSIS_AGENTS = ("er", "timeline", "roles", "critique", "showrunner", "report")
+    _ANALYSIS_AGENTS = ("er", "timeline", "roles", "critique", "showrunner", "report", "reconstruction")
+    # what the field agents and the case brief filed: cleared when a case is built again from its raw evidence
+    _FIELD_TABLES = ("fir_records", "case_briefs", "extractor_runs")
 
     def reset_case_results(self, case_id: str) -> None:
         """Drop every derived result for a case so a new pipeline run starts
@@ -361,6 +363,17 @@ class ForenSynthMemory:
                         f"({','.join('?' * len(self._ANALYSIS_AGENTS))})", (case_id, *self._ANALYSIS_AGENTS))
         self._log_pipeline(case_id, "pipeline", "reset_case_results", "")
         log.info("[Pipeline] Cleared previous results for %s", case_id)
+
+    def reset_field_records(self, case_id: str) -> None:
+        """Drop what an earlier intake of this case filed - the FIR record, the case brief, the field agents' runs
+        and every reasoning trail - before the case is built again from its raw evidence, so the report never
+        shows an old run's field results beside the new ones."""
+        with self._conn() as con:
+            for t in self._FIELD_TABLES:
+                con.execute(f"DELETE FROM {t} WHERE case_id=?", (case_id,))
+            con.execute("DELETE FROM reasoning_trails WHERE case_id=?", (case_id,))
+        self._log_pipeline(case_id, "pipeline", "reset_field_records", "")
+        log.info("[Pipeline] Cleared previous intake records for %s", case_id)
 
     # ── FIR (agents/field_agent/fir_agent.py) ────────────────────────────────────────
     def save_fir_record(self, record: Dict[str, Any], summary: Dict[str, Any]) -> None:

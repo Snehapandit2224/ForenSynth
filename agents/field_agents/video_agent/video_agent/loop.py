@@ -58,6 +58,7 @@ def run_loop(backend, clip, fps, system, user, tools, max_calls=MAX_API_CALLS, l
 
         if isinstance(reply.get("final"), dict):
             final = reply["final"]
+            last_draft = final               # if no later reply is accepted, the last final answer is kept
             issues = validate(final, tools.verified_clock, tools.duration, tools.schema)
             trace.append({"step": step, "call": call + 1, "thought": thought, "final": True, "issues": issues})
             step += 1
@@ -76,12 +77,15 @@ def run_loop(backend, clip, fps, system, user, tools, max_calls=MAX_API_CALLS, l
             return final, trace, issues, call + 1
 
         reqs = tool_requests(reply)
+        dropped = [r for r in reqs if r["tool"] == "validate_draft"]
+        if dropped:                  # old habit: the final answer is checked by code instead
+            note("video", "tool validate_draft", Path(str(clip)).name, "dropped",
+                 "the final answer is checked by code after it is given")
+            reqs = [r for r in reqs if r["tool"] != "validate_draft"]
         if reqs and call == 0 and not last:
             parts = []
             for r in reqs:
                 name, args = r["tool"], r.get("args") or {}
-                if name == "validate_draft" and isinstance(args.get("draft"), dict):
-                    last_draft = args["draft"]
                 result = tools.call(name, args)
                 short = (result.get("text") or "").splitlines()[0][:110] if result.get("text") else ""
                 log(f"    call {call + 1}: {name}({json.dumps(args)[:80]}) -> {short}")
@@ -111,7 +115,7 @@ def run_loop(backend, clip, fps, system, user, tools, max_calls=MAX_API_CALLS, l
     trace.append({"step": step, "final": True, "forced": True, "from_draft": last_draft is not None, "issues": issues,
                   "no_answer": not final})
     note("video", "final answer", Path(str(clip)).name, "refused",
-         "no accepted final answer within the call budget: " + ("the last validated draft was used" if last_draft else "nothing"))
-    log(f"    call budget used up: {'last validated draft' if last_draft else 'empty answer'} used "
+         "no accepted final answer within the call budget: " + ("the last final answer was kept, with its problems" if last_draft else "nothing"))
+    log(f"    call budget used up: {'last final answer' if last_draft else 'empty answer'} used "
         f"({len(issues)} problems)")
     return final, trace, issues, max_calls

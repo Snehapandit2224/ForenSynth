@@ -391,7 +391,9 @@ def time_reliability(obs: dict) -> float:
     """How far an observation's timestamp can be trusted, 0-1, from what the
     field agent says about where it came from:
       video  time_source: "verified_clock" (a burned-in clock the agent saw
-             tick) 1.0; anything else it read or inferred 0.7.
+             tick) 1.0 - but only if the manifest does not say the clock was
+             never checked (a steadily ticking clock can still be minutes off);
+             anything else it read or inferred 0.7.
       text / audio  time_basis: "explicit" (stated) 1.0, "relative"
              (worked out from another time) 0.8, "document_date" (only the
              date the document was written) 0.5, "unknown" 0.4.
@@ -401,7 +403,8 @@ def time_reliability(obs: dict) -> float:
         return 0.0
     source = obs.get("time_source")
     if source:
-        return 1.0 if source == "verified_clock" else 0.7
+        unchecked = obs.get("clock_status") in ("unverified", "unknown")
+        return 1.0 if source == "verified_clock" and not unchecked else 0.7
     # "window": only an incident window is known (an FIR's "between 10:00
     # and 10:06") - the timestamp is a placement inside it, not a time.
     return {"explicit": 1.0, "relative": 0.8, "document_date": 0.5, "window": 0.4, "unknown": 0.4}.get(

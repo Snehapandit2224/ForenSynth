@@ -1,0 +1,58 @@
+{
+  "case_id": "SCN_DOC_LEAK",
+  "timezone": "+01:00",
+  "evidence": [
+    {
+      "evidence_id": "E1",
+      "path": "fir.txt",
+      "modality": "fir",
+      "source": "fir",
+      "written_time": "2027-03-05T10:15:00+01:00",
+      "sha256": "4d5153a831d9cdc64addaee09a8e01ce6b996b2d464fe1a817b8f2c108e1d507"
+    },
+    {
+      "evidence_id": "E2",
+      "path": "text/file_server_audit.csv",
+      "modality": "text",
+      "source": "file_audit_log",
+      "doc_type": "log",
+      "device_id": "FS_NORVIK_01",
+      "capture_location": "Norvik Design Ltd file server",
+      "clock_status": "verified",
+      "clock_offset_sec": 0,
+      "note": "exported by the IT administrator",
+      "sha256": "b8b39ab2de672d64abcc5b0ded16078efa45f3653346ff48c9e75f97b239133f"
+    },
+    {
+      "evidence_id": "E3",
+      "path": "text/mail_gateway.log",
+      "modality": "text",
+      "source": "mail_gateway_log",
+      "doc_type": "log",
+      "device_id": "MAILGW_NORVIK",
+      "capture_location": "Norvik Design Ltd mail gateway",
+      "clock_status": "unverified",
+      "clock_offset_sec": null,
+      "note": "exported by the hosting provider; the gateway clock was not compared",
+      "sha256": "4ce2319334ca522d2036699558cf03e20e3fad912558e589268e4795781ac78d"
+    },
+    {
+      "evidence_id": "E4",
+      "path": "text/team_chat_export.txt",
+      "modality": "text",
+      "source": "chat",
+      "doc_type": "chat",
+      "note": "exported from the team chat by the informant",
+      "sha256": "812b0137bb53d81aa1c9a2d882fe9e9173d480cecb7e9e7d32b249724e7c3fab"
+    },
+    {
+      "evidence_id": "E5",
+      "path": "text/statement_reception.txt",
+      "modality": "text",
+      "source": "statement",
+      "doc_type": "witness_statement",
+      "written_time": "2027-03-05T14:00:00+01:00",
+      "sha256": "84c6e11b0f5d493479314ff1254cf677a67e12a638d3af463144ea6b107d6451"
+    }
+  ]
+}

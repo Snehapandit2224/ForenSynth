@@ -1,0 +1,35 @@
+FIRST INFORMATION REPORT
+
+1. District: Harbour District          Police Station: Quayside
+   FIR No.: 0112/2027                  Date and time of FIR: 05/03/2027 10:15
+
+3. Occurrence of offence:
+   Day: Wednesday       Date: 03/03/2027       Time: evening, between 6 PM and 8 PM
+   Information received at police station: 05/03/2027 10:15
+
+4. Type of information: Written
+
+5. Place of occurrence: Norvik Design Ltd, 4th floor, 18 Ferry Lane.
+
+6. Complainant / Informant:
+   Name: Clara Jensen
+   Occupation: Operations Director, Norvik Design Ltd
+   Phone: +00 555 0101
+
+7. Details of known / suspected / unknown accused:
+   Tomas Berg, project engineer, Norvik Design Ltd.
+
+11. First Information contents:
+
+I am the Operations Director of Norvik Design Ltd. On 04/03/2027 a competitor
+submitted a tender with prices that match our confidential pricing file,
+tender_pricing_v3.xlsx, line for line. The file is kept on our file server.
+
+I believe Tomas Berg took the file. On 03/03/2027 evening he stayed late, and I
+was told by a colleague that he downloaded the pricing file and emailed it to his
+personal address. As far as I know nobody else in the team had access to that
+folder. Tomas has been unhappy since his promotion was refused.
+
+I request that the matter be investigated.
+
+Clara Jensen

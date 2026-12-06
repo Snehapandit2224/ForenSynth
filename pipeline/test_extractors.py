@@ -9,7 +9,7 @@ import json
 import logging
 import sys
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 _root = Path(__file__).parent.parent
@@ -125,10 +125,10 @@ def test_written_is_not_happened():
 
 def test_a_time_the_text_does_not_give_is_not_kept_and_a_day_is_a_window():
     doc = T._doc("d1", "He came on 20/11/2026 and left.", author="Asha", doc_type_hint="letter")
-    obs, _ = _text(doc, _raw(evidence="He came on 20/11/2026", event_time="2026-11-20T09:00:00", time_text="at 9 am"),
-                   _raw(evidence="He came on 20/11/2026", event_time="2026-11-20T00:00:00", time_text="on 20/11/2026", time_basis="explicit"))
+    obs, _ = _text(doc, _raw(evidence="He came on 20/11/2026", event_time="2026-11-20T09:00:00", time_text="at 9 am"))
     assert obs[0]["timestamp"] == "" and "claim_window" not in obs[0]
-    assert obs[1]["claim_window"] == ["2026-11-20T00:00:00", "2026-11-20T23:59:59"] and obs[1]["time_basis"] == "window"
+    obs, _ = _text(doc, _raw(evidence="He came on 20/11/2026", event_time="2026-11-20T00:00:00", time_text="on 20/11/2026", time_basis="explicit"))
+    assert obs[0]["claim_window"] == ["2026-11-20T00:00:00", "2026-11-20T23:59:59"] and obs[0]["time_basis"] == "window"
 
 
 def test_log_entries_nobody_is_named_in_are_not_one_person():
@@ -317,10 +317,35 @@ if __name__ == "__main__":
     sys.exit(1 if failed else 0)
 
 
+def test_a_person_listed_in_no_event_is_sent_back():
+    """Code checks that everybody listed is accounted for; the model says where they belong."""
+    lone = {**ANSWER, "people": ANSWER["people"] + [{"id": "C", "identifiable": True, "attributes": {}}]}
+    assert any("person C is in people but in no event" in i for i in validate(lone, datetime(2026, 1, 1), 120))
+    present = {**lone, "events": [{**ANSWER["events"][0], "others": ["C"]}, ANSWER["events"][1]]}
+    assert validate(present, datetime(2026, 1, 1), 120) == []
+
+
+def test_the_clock_at_the_first_frame_is_not_a_second_late():
+    from video_agent.tools import first_frame_clock
+    t0 = datetime(2026, 11, 20, 8, 59)
+    pts = [(0, t0), (3, t0 + timedelta(seconds=3)), (7, t0 + timedelta(seconds=7))]
+    assert first_frame_clock(pts) == (t0, 3)
+
+
+def test_a_face_never_seen_says_nothing_about_a_face_covering():
+    people = [{"id": "A", "identifiable": True, "face_seen": False, "attributes": {"face_covering": "not present", "headwear": "cap"}},
+              {"id": "B", "identifiable": True, "face_seen": True, "attributes": {"face_covering": "not present"}}]
+    obs, _ = V.build_observations({**ANSWER, "people": people}, ENTRY, Q, None)
+    assert obs[0]["attributes"]["face_covering"] == O.CANT_TELL and obs[0]["attributes"]["headwear"] == "cap"
+    assert obs[1]["others_seen"]["unknown_person_B@E1"]["attributes"]["face_covering"] == O.NOT_PRESENT
+    # passed on, for ER: a match on looks alone rests on clothing
+    assert obs[0]["face_seen"] is False and obs[1]["others_seen"]["unknown_person_B@E1"]["face_seen"] is True
+
+
 def test_video_says_how_the_people_who_do_not_act_look():
     obs, _ = V.build_observations(ANSWER, ENTRY, Q, None)
     seen = obs[1]["others_seen"]["unknown_person_B@E1"]
-    assert seen["identifiable"] is False and set(seen) == {"identifiable", "attributes", "appearance"}
+    assert seen["identifiable"] is False and set(seen) == {"identifiable", "face_seen", "attributes", "appearance"}
     assert obs[0]["others_seen"]["unknown_person_B@E1"]                 # a co-actor too
 
 
@@ -340,6 +365,53 @@ def test_a_number_the_model_gives_to_someone_else_reaches_their_observations():
     obs, _ = _text(doc, _raw(actor="Ravi Shetty", recipients=["Arun CL"], evidence="outgoing to +91 97411 58264", event_type="COMMUNICATE"),
                    people=[{"name": "Ravi Shetty", "contacts": ["+91 98860 41730"]}, {"name": "Arun CL", "contacts": ["+91 97411 58264"]}])
     assert obs[0]["entity_contacts"] == {"Ravi Shetty": ["+91 98860 41730"], "Arun CL": ["+91 97411 58264"]}
+
+
+PHONE_NOTE = ("Handed over by the phone's owner, voluntarily.\n"
+              "18/10/2026  20:02:14  Outgoing   +91 90000 33333     Ravi Kumar   00:04:12\n"
+              "Done in the presence of the owner.")
+
+
+def test_a_word_the_text_uses_for_somebody_is_not_taken_for_a_name():
+    doc = T._doc("e8", PHONE_NOTE, doc_type_hint="police_note")
+    obs, _ = _text(doc, _raw(actor="owner", recipients=["Ravi Kumar"], evidence="18/10/2026  20:02:14  Outgoing   +91 90000 33333",
+                             event_time="2026-10-18T20:02:14", time_text="20:02:14", time_basis="explicit", event_type="COMMUNICATE"),
+                   people=[{"name": "owner", "kind": "person"}, {"name": "Ravi Kumar", "kind": "person"}])
+    assert obs[0]["entity"] == "unknown_owner_1@e8"
+    assert T.role_word("owner", PHONE_NOTE) and not T.role_word("Ravi Kumar", PHONE_NOTE)
+    assert not T.role_word("asha", "From: asha\nI saw asha there.")          # never after "the", "a", "his"...
+    assert not T.role_word("home", "Called Home. Then went to the home.")       # written as a name once
+
+
+def test_the_date_is_checked_against_the_quote_like_the_time():
+    doc = T._doc("e8", PHONE_NOTE, doc_type_hint="police_note")
+    q = "18/10/2026  20:02:14  Outgoing   +91 90000 33333"
+    obs, _ = _text(doc, _raw(actor="Ravi Kumar", evidence=q, event_time="2026-10-19T20:02:14", time_text="20:02:14",
+                             time_basis="explicit"))
+    assert obs[0]["timestamp"] == "2026-10-18T20:02:14"                      # 18/10 can only be 18 October
+    assert T.date_from_quote(datetime(2026, 7, 1, 9), "on 03/05/2026", {}, {}) is None    # 3 May or 5 March: not 1 July
+    assert T.date_from_quote(datetime(2026, 3, 5, 9), "on 03/05/2026", {}, {}) == datetime(2026, 3, 5, 9)
+
+
+def test_the_same_quote_with_and_without_a_time_is_one_observation():
+    doc = T._doc("e8", PHONE_NOTE, doc_type_hint="police_note")
+    q = "18/10/2026  20:02:14  Outgoing   +91 90000 33333"
+    obs, _ = _text(doc, _raw(actor="Ravi Kumar", evidence=q, content="Ravi Kumar called."),
+                   _raw(actor="Ravi Kumar", evidence=q, content="Ravi Kumar called", event_time="2026-10-18T20:02:14",
+                        time_text="20:02:14", time_basis="explicit"))
+    assert len(obs) == 1 and obs[0]["timestamp"] == "2026-10-18T20:02:14"
+
+
+def test_a_business_that_is_only_called_keeps_its_kind_for_er():
+    doc = T._doc("e8", "Fri 20 Nov 08:52:31, outgoing to Sri Mehta Clinic, 35 s.", doc_type_hint="police_note")
+    obs, llm = _text(doc, _raw(actor="Ravi Shetty", recipients=["Sri Mehta Clinic"], evidence="outgoing to Sri Mehta Clinic",
+                               event_type="COMMUNICATE"),
+                     people=[{"name": "Ravi Shetty", "kind": "person"}, {"name": "Sri Mehta Clinic", "kind": "organisation"}])
+    assert obs[0]["entity_kinds"] == {"Mehta Clinic": "organisation"} and obs[0]["recipients"] == ["Mehta Clinic"]
+    assert "is an organisation, also when it is only a name in a contact list or call log" in llm.prompts[0][0]
+    import identity_graph as G
+    m = next(m for m in G.build_mentions([{**o, "obs_id": f"O{i}"} for i, o in enumerate(obs)]) if m.label == "Mehta Clinic")
+    assert m.entity_type == "organisation"          # never joined with a person, only linked
 
 
 def test_a_number_not_in_the_text_or_given_to_two_people_is_dropped():
@@ -418,7 +490,7 @@ def test_nothing_unused_means_no_second_question():
 
 
 def test_a_name_another_speaker_gives_is_kept_apart_from_a_stated_one():
-    answer = {"people": [], "observations": [_raw(actor="E2_SPEAKER_01", evidence="Not properly, madam.")],
+    answer = {"people": [], "observations": [_raw(actor="E2_SPEAKER_01", evidence="Not properly, madam.", content="The speaker did not see it properly.")],
               "speakers": [{"label": "SPEAKER_01", "name": None, "introduced_as": "Asha Rao", "introduced_by": "SPEAKER_00"}]}
     obs = A.extract_events(INTERVIEW, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", LLM(answer))
     assert obs[0]["introduced_as"] == "Asha Rao" and obs[0]["introduced_by"] == "E2_SPEAKER_00"
@@ -487,7 +559,8 @@ def test_a_bare_number_as_the_time_takes_the_clock_words_around_it():
 def test_nobody_is_not_a_person():
     segs = [{"speaker": "SPEAKER_01", "start": 0.0, "end": 2.0, "text": "Nobody else from any company went in.", "avg_logprob": -0.2}]
     answer = {"people": [], "speakers": [], "observations": [
-        _raw(actor="nobody else from any company", evidence="Nobody else from any company went in")]}
+        _raw(actor="nobody else from any company", evidence="Nobody else from any company went in",
+             content="Nobody else from any company went in.")]}
     obs = A.extract_events(segs, datetime(2026, 11, 23, 14), "x", "E2", "i.wav", LLM(answer))
     assert obs[0]["entity"] == "E2_SPEAKER_01"
 

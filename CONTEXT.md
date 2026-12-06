@@ -11,7 +11,7 @@ Everything below is the state at hand-over; verify file/function names before re
   (see §9). The user has not yet said to commit it. Ask before committing.
 - **Tests:** `.venv\Scripts\python.exe -m pytest pipeline -q` → **325 passed** (no model, no GPU; scripted LLMs).
 - **Where we are:** FIR agent, Case Brief, audio agent and text agent have each been run on the real test case and
-  fixed. **Next step: test the video agent** on `cases_design/CASE_ATM_001/CASE_ATM_001/video/` (3 clips now present).
+  fixed. **Next step: test the video agent** on `cases_design/CASE_ATM_107/CASE_ATM_107/video/` (3 clips now present).
 - **Groq daily quota** for `openai/gpt-oss-20b` was used up on 5 Dec by testing; the text/FIR agents now fall back to
   `openai/gpt-oss-120b` automatically. Quotas reset daily.
 
@@ -79,9 +79,9 @@ Check with `.venv\Scripts\python.exe check_setup.py` (read-only). `llama3.1:8b` 
 
 ## 3. The test case: CASE_ATM_107 (the ground-truth doc calls it CASE_ATM_102a)
 
-Folder: `cases_design/CASE_ATM_001/CASE_ATM_001/` — `case_manifest.json` (case_id `CASE_ATM_107`), `fir.txt`,
+Folder: `cases_design/CASE_ATM_107/CASE_ATM_107/` — `case_manifest.json` (case_id `CASE_ATM_107`), `fir.txt`,
 `text/` (6 files), `audio/interview_01.wav`, `video/door_0859.mp4, door_0917.mp4, shop_0919.mp4`.
-Answer keys: `cases_design/CASE_ATM_001/answer_keys/` (never give to the system). Story doc: `CASE_ATM_102a Ground Truth.docx` (repo root).
+Answer keys: `cases_design/CASE_ATM_107/answer_keys/` (never give to the system). Story doc: `CASE_ATM_102a Ground Truth.docx` (repo root).
 
 **Story:** 20 Nov 2026, ₹2,40,000 taken from cassette 2 of a Deccan Cooperative Bank ATM (100 Feet Road, Indiranagar).
 A CashLink technician visit was booked for 09:00, assigned to **Suresh Naidu** (TECH-0417), who was ill, messaged dispatch
@@ -195,11 +195,11 @@ Other test case: `cases_design/CASE_CORP_301/` (corporate espionage; text + FIR 
 ```
 .venv\Scripts\python.exe -m pytest pipeline -q                         # tests, no models
 .venv\Scripts\python.exe check_setup.py                                # read-only setup check
-.venv\Scripts\python.exe "agents/field_agents/text agent/fir_agent.py" --case-id CASE_ATM_107 --input cases_design/CASE_ATM_001/CASE_ATM_001/fir.txt --evidence-id E1 --output output/<dir>
+.venv\Scripts\python.exe "agents/field_agents/text agent/fir_agent.py" --case-id CASE_ATM_107 --input cases_design/CASE_ATM_107/CASE_ATM_107/fir.txt --evidence-id E1 --output output/<dir>
 .venv\Scripts\python.exe agents/case_brief_agent.py --fir-record output/<dir>/CASE_ATM_107_fir.json --output output/<dir>
-.venv\Scripts\python.exe "agents/field_agents/text agent/text_agent.py" --case-id CASE_ATM_107_TEXT --manifest cases_design/CASE_ATM_001/CASE_ATM_001/case_manifest.json --schema output/fir_brief_check_v3/CASE_ATM_107_schema.json --reference-date 2026-11-20 --output output/<dir>
+.venv\Scripts\python.exe "agents/field_agents/text agent/text_agent.py" --case-id CASE_ATM_107_TEXT --manifest cases_design/CASE_ATM_107/CASE_ATM_107/case_manifest.json --schema output/fir_brief_check_v3/CASE_ATM_107_schema.json --reference-date 2026-11-20 --output output/<dir>
 .venv\Scripts\python.exe agents/field_agents/audio_agent.py --input <wav> --case-id X --case-base-time 2026-11-23T14:00:00 --location "..." --source interview_01 --language en --output output/<dir>
-.venv\Scripts\python.exe pipeline\run_case.py --case CASE_ATM_107 --manifest cases_design/CASE_ATM_001/CASE_ATM_001/case_manifest.json --enable-video
+.venv\Scripts\python.exe pipeline\run_case.py --case CASE_ATM_107 --manifest cases_design/CASE_ATM_107/CASE_ATM_107/case_manifest.json --enable-video
 ```
 
 Video agent: see `agents/field_agents/video_agent/README.md` and `video_agent/run.py`; needs `GEMINI_API_KEY` in `.env`
@@ -234,7 +234,7 @@ and ffmpeg on PATH (both set up). The pipeline runs it via `pipeline/graph.py` (
 5. Optional: re-run audio on the final `interview_01.wav` (user said not now).
 6. README is stale (describes old GENERATOR_FIXED evaluation); old scripts `pipeline/benchmark.py`, `evaluate_real.py`,
    `evaluate_traced.py` depend on deleted old cases — candidates for `legacy/` or deletion (user hasn't decided).
-7. `cases_design/CASE_ATM_001/answer_keys/CASE_ATM_107_answer_key_with_scoring.json` is **not** matched by the
+7. `cases_design/CASE_ATM_107/answer_keys/CASE_ATM_107_answer_key_with_scoring.json` is **not** matched by the
    `.gitignore` pattern `*_answer_key.json` — add `*answer_key*.json` before committing that folder.
 
 ---
@@ -247,7 +247,7 @@ Modified: `.gitignore`, `RUNNING.md` (WHISPER_MODEL, AUDIO_GROQ_MODEL rows), `ag
 `agents/report_builder.py`, `memory/memory_store.py`, `pipeline/graph.py`, `pipeline/run_case.py`, `pipeline/steps.py`,
 `pipeline/test_extractors.py`, `pipeline/test_fir_agent.py`, `pipeline/test_timeline_llm.py`.
 (`agents/field_agents/video_agent/.env.example` shows as modified — not changed by Claude; check with the user.)
-New: `pipeline/test_case_brief.py`, `CONTEXT.md`, `cases_design/CASE_ATM_001/` (case files — contains answer keys, see §8.7),
+New: `pipeline/test_case_brief.py`, `CONTEXT.md`, `cases_design/CASE_ATM_107/` (case files — contains answer keys, see §8.7),
 `architecture_diagram.jpeg`, `interview_01_revised.wav` (old copy in repo root).
 Deleted (by the user earlier, staged with `git add -u`): old `cases*/` folders, `reports.zip`, `videos.zip`.
 

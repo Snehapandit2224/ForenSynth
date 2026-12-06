@@ -9,7 +9,9 @@ sent back to the model.
                  If yes, records the clock time at the first frame (used for timestamps)
   get_frames     full frames, or a crop of them, at chosen times
   rewatch        a trimmed segment of the clip at a higher frame rate
-  validate_draft run the field rules on a draft answer and list problems
+
+The final answer is checked by code (validate) after the model gives it: a draft checked in the same
+batch as the other tools was written before their results came back, so that tool is gone.
 """
 import io
 import json
@@ -40,8 +42,6 @@ TOOL_SPECS = {
                    "use": "Look closely at people, hands, objects or a doorway at given moments."},
     "rewatch": {"args": {"start": "seconds", "end": "seconds", "fps": "frames per second, up to 12"},
                 "use": "Re-watch a short segment at a higher frame rate when an action is unclear."},
-    "validate_draft": {"args": {"draft": "your draft final answer"},
-                       "use": "Check a draft against the field rules before finishing."},
 }
 
 
@@ -104,7 +104,10 @@ def first_frame_clock(pts, slack=0.3):
         return None, 0
     best = max(votes.values())
     winners = sorted(s for s, v in votes.items() if v == best)
-    return winners[len(winners) // 2], best
+    # the slack lets the second after the true start collect votes too; of the tied ones, keep the
+    # start closest to what the readings say (clock reading minus time into the clip)
+    off = lambda s: sum(abs((s - (d - timedelta(seconds=t))).total_seconds()) for t, d in pts)
+    return min(winners, key=off), best
 
 
 class ClipTools:
@@ -247,18 +250,13 @@ class ClipTools:
         return {"text": f"Segment {start:.1f}-{end:.1f}s at {fps:g} fps (times in it start from 0).",
                 "video": str(out), "fps": fps}
 
-    def tool_validate_draft(self, draft=None):
-        issues = validate(draft or {}, self.verified_clock, self.duration, self.schema)
-        return {"text": "No problems found." if not issues else "Problems:\n- " + "\n- ".join(issues)}
-
-
 # words that judge instead of describing
 JUDGING = re.compile(r"(?i)\b(?:suspects?|victims?|thief|thieves|culprits?|accomplices?|criminals?|suspicious\w*|steal\w*|stole"
                      r"|robs?|robbed|robbery|tamper\w*|guilty|illegal\w*|perpetrators?)\b")
 
 
 def validate(raw, verified_clock, duration=None, schema=None):
-    """Checks shared by the validate_draft tool and the final gate."""
+    """The final gate: field rules the final answer must pass (problems go back to the model in reply 3)."""
     from .agent import ids_in, mmss
     from event_types import event_types
     issues = []
@@ -301,7 +299,10 @@ def validate(raw, verified_clock, duration=None, schema=None):
         word = JUDGING.search(what)
         if word:
             issues.append(f'{tag}: "{word.group(0)}" judges; describe only what is seen')
-        unknown = [x for x in ids_in(ev.get("actors")) + ids_in(ev.get("others")) if x not in known]
+        unknown = [x for k in ("actors", "others", "directed_at", "present") for x in ids_in(ev.get(k)) if x not in known]
+        both = set(ids_in(ev.get("directed_at"))) & set(ids_in(ev.get("present")))
+        if both:
+            issues.append(f"{tag}: {', '.join(sorted(both))} is both directed_at and present; choose one")
         if unknown:
             issues.append(f"{tag}: {', '.join(unknown)} is not in people")
         if str(ev.get("event_type") or "").upper() not in names:
@@ -318,6 +319,12 @@ def validate(raw, verified_clock, duration=None, schema=None):
                 float(ev.get(k))
             except (TypeError, ValueError):
                 issues.append(f"{tag}: {k} must be a number 0-1")
+    # a person listed but in no event would never reach the record: the model says where they belong
+    in_events = {x for ev in events if isinstance(ev, dict)
+                 for k in ("actors", "others", "directed_at", "present") for x in ids_in(ev.get(k))}
+    for pid in sorted(known - in_events):
+        issues.append(f"person {pid} is in people but in no event: put them in \"others\" of the event they are there "
+                      f"for, or remove them if they only pass in the background")
     return issues
 
 

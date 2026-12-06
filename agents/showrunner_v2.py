@@ -167,6 +167,18 @@ def owner_reasons(f: dict, v: dict) -> list[str]:
 # One round
 # =============================================================================
 
+def rerun_worthy(f: dict) -> bool:
+    """A finding a rerun can act on: an error (the observations show it is wrong), or a doubt of at least moderate
+    strength that comes with a concrete fix (disputes naming what to look at again). A weak doubt, or one with
+    nothing to change, is reported but sends nothing back."""
+    kind = f.get("kind")
+    if kind is None or kind == "error":   # no kind: a code check's finding, or an older one - as before
+        return True
+    fix = f.get("fix") or {}
+    concrete = bool(fix.get("disputes") or fix.get("pairs") or fix.get("mentions") or fix.get("separate"))
+    return f.get("strength") in ("strong", "moderate") and concrete
+
+
 def decide(critique: dict, versions: dict, previous: dict | None = None, max_rounds: int = MAX_ROUNDS) -> dict:
     """The decision after this round's Critique.
     versions: {"er", "tl", "roles"} as they are now; previous: the last
@@ -177,7 +189,12 @@ def decide(critique: dict, versions: dict, previous: dict | None = None, max_rou
     ledger = {k: dict(e) for k, e in (previous.get("ledger") or {}).items()}
     reruns = dict(previous.get("reruns") or {o: 0 for o in CHAIN})
     raised = {f["finding_id"]: f for f in critique.get("findings", [])}
-    actionable = {k: f for k, f in raised.items() if f["severity"] in ("blocking", "warning") and f["owner"] in CHAIN}
+    actionable = {k: f for k, f in raised.items() if f["severity"] in ("blocking", "warning") and f["owner"] in CHAIN
+                  and rerun_worthy(f)}
+    for k, f in raised.items():
+        if f["severity"] in ("blocking", "warning") and f["owner"] in CHAIN and k not in actionable:
+            trail_note("showrunner", f"round {rnd}", f"{k} ({f['about']}, {f['owner']})", "decided_by_code",
+                       "a doubt that is weak or has no concrete fix: reported, not sent back", "no rerun")
     returned: list[str] = []
 
     # 2-3: the ledger, and whether last round's targets changed
@@ -281,14 +298,19 @@ def version_ids(v: dict) -> dict:
 
 
 def round_score(critique: dict, returned: list) -> list:
-    """What a round left open, worst first: [blocking, warning, came back]. Lower is better."""
+    """What a round left open, worst first: [blocking, warning or not checked, came back, not checked]. Lower is
+    better. A question the Critique could not ask (its quota ran out, a refused answer, no model) counts as a warning:
+    an unchecked item is not a clean one, so a round checked less can never look better for it."""
     found = critique.get("findings", [])
-    return [sum(1 for f in found if f["severity"] == "blocking"), sum(1 for f in found if f["severity"] == "warning"),
-            len(returned)]
+    unchecked = len(critique.get("not_checked") or [])
+    return [sum(1 for f in found if f["severity"] == "blocking"),
+            sum(1 for f in found if f["severity"] == "warning") + unchecked, len(returned), unchecked]
 
 
 def score_text(score: list) -> str:
-    return f"{score[0]} blocking, {score[1]} warning" + (f", {score[2]} came back" if score[2] else "")
+    unchecked = score[3] if len(score) > 3 else 0
+    return (f"{score[0]} blocking, {score[1]} warning" + (f" (incl. {unchecked} not checked)" if unchecked else "")
+            + (f", {score[2]} came back" if score[2] else ""))
 
 
 def best_round(rounds: list) -> dict:

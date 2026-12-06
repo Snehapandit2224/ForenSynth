@@ -17,7 +17,7 @@ from pathlib import Path
 
 from event_types import event_type_of
 from evidence_manifest import real_time
-from obs_format import add_source, appearance_text, clean_attributes, iso, place
+from obs_format import CANT_TELL, add_source, appearance_text, clean_attributes, iso, place
 
 from . import config as C
 from .backends import BACKENDS
@@ -84,6 +84,12 @@ def clip_start(verified_clock, raw, entry, flags):
     return None, "none", "unknown"
 
 
+def face_unseen(person, raw):
+    """The model says it never saw this person's face, or that faces are not visible in the clip."""
+    seen = person.get("face_seen")
+    return seen is False or str(seen).strip().lower() == "false" or raw.get("footage_issue") == "face_not_visible"
+
+
 def confidence(certainty, visibility, quality, issue, identifiable):
     """How clearly it was seen. How well its TIME is known is separate (time_basis, clock_status)."""
     w, p = C.CONF_WEIGHTS, C.CONF_PENALTY
@@ -101,7 +107,10 @@ def build_observations(raw, entry, quality, verified_clock, schema=None, unresol
     people = {}
     for p in raw.get("people") or []:
         if isinstance(p, dict) and p.get("id"):
-            people[str(p["id"]).strip().upper()] = {**p, "attributes": clean_attributes(p.get("attributes"))}
+            attributes = clean_attributes(p.get("attributes"))
+            if face_unseen(p, raw):             # a face never seen says nothing about covering it
+                attributes["face_covering"] = CANT_TELL
+            people[str(p["id"]).strip().upper()] = {**p, "attributes": attributes}
     issue = raw.get("footage_issue") if raw.get("footage_issue") in C.FOOTAGE_ISSUES else None
     if not quality.get("usable", True) and not issue:
         issue = "low_quality"
@@ -111,7 +120,10 @@ def build_observations(raw, entry, quality, verified_clock, schema=None, unresol
     events = [e for e in raw.get("events") or [] if isinstance(e, dict) and str(e.get("what") or "").strip()]
     for n, ev in enumerate(events, 1):
         actors = [a for a in ids_in(ev.get("actors")) if a in people]
-        others = [o for o in ids_in(ev.get("others")) if o in people and o not in actors]
+        directed = [o for o in ids_in(ev.get("directed_at")) if o in people and o not in actors]
+        present = [o for o in ids_in(ev.get("present")) if o in people and o not in actors and o not in directed]
+        others = list(dict.fromkeys(directed + present
+                                    + [o for o in ids_in(ev.get("others")) if o in people and o not in actors]))
         lead = people.get(actors[0]) if actors else None
         identifiable = bool(lead and lead.get("identifiable", True) is not False)
         kind = event_type_of(ev, schema)
@@ -134,11 +146,15 @@ def build_observations(raw, entry, quality, verified_clock, schema=None, unresol
             "how_known": "saw",
             "reported_by": None,
             "mentioned_entities": [label(o) for o in others],
+            # whom the act is aimed at, and who is only there: "others" above is both, as before
+            "directed_at": [label(o) for o in directed],
+            "present": [label(o) for o in present],
             **({"co_entities": [label(a) for a in actors[1:]]} if len(actors) > 1 else {}),
             "event_type": kind,
             "identifiable": identifiable,
             "attributes": lead["attributes"] if lead and identifiable else clean_attributes(None),
             "appearance": appearance_text(lead["attributes"]) if lead and identifiable else "",
+            "face_seen": bool(lead) and not face_unseen(lead, raw),   # a match on clothes alone, if not
             "timestamp": iso(start + timedelta(seconds=s)) if start else "",
             "event_end": iso(start + timedelta(seconds=e)) if start else "",
             "clip_start_sec": s,
@@ -153,6 +169,13 @@ def build_observations(raw, entry, quality, verified_clock, schema=None, unresol
                                      issue, identifiable),
             "extraction": "llm",
         }
+        # the clock ticks with the video (verified) is not the same as it showing real time: only a clock checked
+        # against real time (manifest "verified", or a known offset) is synced; the Timeline allows drift otherwise
+        obs["clock_synced"] = entry.get("clock_status") == "verified" or entry.get("clock_offset_sec") is not None
+        changes = [c for a in actors for c in (people[a].get("appearance_changes") or [])
+                   if isinstance(c, dict) and str(c.get("change") or "").strip()]
+        if changes:
+            obs["appearance_changes"] = [{"at": str(c.get("at") or ""), "change": str(c["change"])[:160]} for c in changes[:6]]
         if verified_clock is not None:
             obs["overlay_time"] = iso(verified_clock)
         if entry.get("starts") is not None:
@@ -162,6 +185,7 @@ def build_observations(raw, entry, quality, verified_clock, schema=None, unresol
         # how the others in it look: one who never acts (the one something is
         # done to) is still somebody ER has to match
         seen = {label(p): {"identifiable": people[p].get("identifiable", True) is not False,
+                           "face_seen": not face_unseen(people[p], raw),
                            "attributes": people[p]["attributes"], "appearance": appearance_text(people[p]["attributes"])}
                 for p in actors[1:] + others}
         if seen:
@@ -180,7 +204,17 @@ def build_observations(raw, entry, quality, verified_clock, schema=None, unresol
         if stills and actors and stills.get(actors[0]):
             obs["reference_still"] = stills[actors[0]]
         observations.append(add_source(place(obs, entry.get("capture_location"), "camera_coverage"), entry))
+    background = [b for b in raw.get("background") or [] if isinstance(b, dict) and str(b.get("looks") or "").strip()]
+    if background and observations:
+        # people who only passed: kept on the clip's first observation, bounded, never made into acts
+        observations[0]["background_people"] = [{"looks": str(b["looks"])[:120], "seen": str(b.get("seen") or "")}
+                                                for b in background[:MAX_BACKGROUND]]
+        if len(background) > MAX_BACKGROUND:
+            flags.append("background_truncated")
     return observations, flags
+
+
+MAX_BACKGROUND = 6
 
 
 _ARTICLE_BEFORE = re.compile(r"\s+(?:(?:young|old|older|tall|short|thin|large|small|dark|white|black|red|blue|grey|second|third)\s+){0,2}(?:man|woman|person|people|boy|girl|child|figure|individual|group|car|van"
