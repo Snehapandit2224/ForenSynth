@@ -44,6 +44,17 @@ _root = Path(__file__).parent.parent
 for _p in [str(_root / "agents"), str(_root / "memory"), str(_root)]:
     if _p not in sys.path:
         sys.path.insert(0, _p)
+from llm_client import fill_from_env_file  # noqa: E402
+_filled = fill_from_env_file(_root / ".env")      # a blank variable never hides a key in .env
+if _filled:
+    print(f"[NOTE] {', '.join(_filled)} existed but were empty: taken from .env")
+
+
+def missing_field_keys(evidence: dict) -> list:
+    """(agent, key variable) for each field agent this evidence needs whose Groq key is not set. Names only."""
+    from llm_router import key_for
+    need = [a for a, k in (("fir", "fir"), ("text", "text"), ("audio", "audio_manifest")) if evidence.get(k)]
+    return [(a, key_for(a, "groq")[1]) for a in need if not key_for(a, "groq")[0]]
 
 logging.basicConfig(
     level=logging.INFO,
@@ -99,9 +110,6 @@ def main():
     if args.input and args.manifest:
         p.error("--input is a ready-made case; --manifest builds one")
 
-    # the field agents' Groq keys: each agent's own (GROQ_FIR_API_KEY ...) or the shared GROQ_API_KEY
-    llm = not args.no_llm and any(os.environ.get(n, "").strip() for n in (
-        "GROQ_API_KEY", "GROQ_FIR_API_KEY", "GROQ_TEXT_API_KEY", "GROQ_AUDIO_API_KEY"))
     out = Path(args.output)
     evidence = {"fir": args.fir, "text": args.text_inputs,
                 "audio_manifest": args.audio_manifest, "obs_files": args.obs_files,
@@ -123,6 +131,12 @@ def main():
         if evidence.get("video") and not args.enable_video:
             print("[WARNING] The manifest lists video: add --enable-video to analyse it.")
         args.case = args.case or manifest["case_id"]
+    # a run with models never quietly runs a field agent without its model: stop now, naming the missing key
+    llm = not args.no_llm
+    missing = missing_field_keys(evidence) if llm else []
+    if missing:
+        p.error("no API key for " + ", ".join(f"the {a} agent ({k})" for a, k in missing) +
+                ": it would run without its model. Put the key in .env, or run with --no-llm on purpose.")
     if any(evidence.values()):
         if not args.case:
             p.error("raw evidence needs --case <new case id>")

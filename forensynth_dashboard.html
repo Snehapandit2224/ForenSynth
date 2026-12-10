@@ -4,730 +4,424 @@
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>ForenSynth — Evidence Reconstruction</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"/>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <style>
-/* ── Palette ─────────────────────────────────────────── */
-:root {
-  --bone:       #E6E0D6;
-  --bone-dim:   #D4CFC6;
-  --merlot:     #4B1E23;
-  --merlot-dim: #3A1219;
-  --olive:      #6B6F4E;
-  --olive-dim:  #555840;
-  --midnight:   #1C2430;
-  --midnight-dim:#141B25;
-  --tobacco:    #8A5A2B;
-  --tobacco-dim:#6E4820;
-  --graphite:   #121212;
-  --graphite-2: #1A1A1A;
-  --graphite-3: #242424;
-  --text-primary: #E6E0D6;
-  --text-muted:   #8A8580;
-  --text-dim:     #5A5550;
-  --border:       rgba(230,224,214,0.08);
-  --border-strong:rgba(230,224,214,0.16);
+/* ── Theme ──────────────────────────────────────────────────────────────── */
+:root{
+  --bg:#0e0f11; --surface:#16171a; --surface-2:#1d1f23; --surface-3:#25272c;
+  --line:rgba(255,255,255,.07); --line-strong:rgba(255,255,255,.14);
+  --ink:#ecebe8; --ink-2:#b9b7b2; --muted:#85837e; --dim:#5f5d59;
+  --accent:#c98a3d; --accent-dim:rgba(201,138,61,.14);
+  --good:#7fae7a; --good-dim:rgba(127,174,122,.14);
+  --warn:#d6a24e; --warn-dim:rgba(214,162,78,.14);
+  --bad:#d9787f;  --bad-dim:rgba(217,120,127,.14);
+  --info:#7ea6d6; --info-dim:rgba(126,166,214,.14);
+  --brand:#5a2329; --brand-hover:#6c2a31;
+  --r:10px; --r-sm:6px;
+  --sans:"Inter","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;
+  --mono:"JetBrains Mono","Cascadia Mono",Consolas,"SFMono-Regular",monospace;
+  /* names kept for the colours the script writes inline */
+  --olive:#7fae7a; --tobacco:#c98a3d; --merlot:#d9787f; --midnight:#2a3a52; --graphite-3:#25272c;
+  --bone:#ecebe8; --text-dim:#5f5d59; --tobacco-dim:#8a5f2b; --olive-dim:#56734f;
 }
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.45}
+body{overflow:hidden}
+code{font-family:var(--mono);font-size:11px;color:var(--accent)}
+button{font-family:inherit}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--surface-3);border-radius:8px;border:2px solid var(--bg)}
+::-webkit-scrollbar-track{background:transparent}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
-*{box-sizing:border-box;margin:0;padding:0;}
-html,body{height:100%;background:var(--graphite);color:var(--text-primary);font-family:'Inter',sans-serif;font-size:13px;overflow:hidden;}
+/* ── Layout: sidebar + main; ONLY .content scrolls ──────────────────────── */
+.app{display:flex;height:100vh}
+.main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.content{flex:1;min-height:0;overflow-y:auto;scroll-behavior:smooth}
+.page{max-width:1280px;margin:0 auto;padding:24px 28px 48px}
 
-/* ── Layout ──────────────────────────────────────────── */
-.app{display:flex;height:100vh;}
+/* ── Sidebar ───────────────────────────────────────────────────────────── */
+.sidebar{width:264px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.sidebar-header{padding:20px 18px 16px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:650;letter-spacing:.01em}
+.brand-mark{width:28px;height:28px;border-radius:7px;background:var(--brand);display:grid;place-items:center;font-size:14px;color:#f3d2b0}
+.brand-sub{font-size:10.5px;color:var(--muted);margin-top:6px;letter-spacing:.04em}
+.sidebar-label{font-size:10px;font-weight:650;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);padding:16px 18px 8px}
+.sidebar-list{flex:1;overflow-y:auto;padding:0 10px 10px;min-height:0}
+.case-item{border-radius:8px;padding:10px 12px;cursor:pointer;margin-bottom:4px;border:1px solid transparent;transition:background .15s,border-color .15s}
+.case-item:hover{background:var(--surface-2)}
+.case-item.active{background:var(--surface-2);border-color:var(--line-strong)}
+.case-id{font-family:var(--mono);font-size:11px;color:var(--accent);margin-bottom:2px}
+.case-meta{font-size:11.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.case-badges{display:flex;gap:5px;align-items:center;margin-top:6px}
+.badge{font-size:9.5px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;padding:2px 7px;border-radius:20px}
+.badge-accept{background:var(--good-dim);color:var(--good)}
+.badge-revise{background:var(--warn-dim);color:var(--warn)}
+.badge-human{background:var(--bad-dim);color:var(--bad)}
+.badge-loops{background:var(--surface-3);color:var(--muted)}
+.score-pill{margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--ink-2)}
+.sidebar-footer{padding:14px 16px;border-top:1px solid var(--line)}
+.new-case-btn{width:100%;padding:10px;background:var(--brand);color:#f6e9dc;border:none;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .15s}
+.new-case-btn:hover{background:var(--brand-hover)}
 
-/* ── Sidebar ─────────────────────────────────────────── */
-.sidebar{
-  width:260px;flex-shrink:0;
-  background:var(--graphite-2);
-  border-right:1px solid var(--border);
-  display:flex;flex-direction:column;
-  overflow:hidden;
-}
-.sidebar-header{
-  padding:20px 16px 14px;
-  border-bottom:1px solid var(--border);
-}
-.brand{
-  font-family:'Cormorant Garamond',serif;
-  font-size:22px;font-weight:500;letter-spacing:0.02em;
-  color:var(--bone);
-  display:flex;align-items:baseline;gap:6px;
-}
-.brand-sub{
-  font-family:'Inter',sans-serif;
-  font-size:9px;font-weight:500;letter-spacing:0.14em;
-  text-transform:uppercase;color:var(--text-muted);
-}
-.sidebar-label{
-  font-size:9px;font-weight:600;letter-spacing:0.14em;
-  text-transform:uppercase;color:var(--text-dim);
-  padding:14px 16px 6px;
-}
-.sidebar-list{flex:1;overflow-y:auto;padding:0 8px 8px;}
-.sidebar-list::-webkit-scrollbar{width:3px;}
-.sidebar-list::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:2px;}
+/* ── Top bar ───────────────────────────────────────────────────────────── */
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 28px;height:56px;border-bottom:1px solid var(--line);background:var(--surface);flex-shrink:0}
+.topbar-title{font-size:15px;font-weight:650}
+.topbar-sub{font-size:12px;color:var(--muted);margin-left:8px}
+.topbar-right{display:flex;align-items:center;gap:12px}
+.db-badge{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;color:var(--muted);padding:5px 10px;border-radius:20px;background:var(--surface-2);border:1px solid var(--line)}
+.db-dot{width:6px;height:6px;border-radius:50%;background:var(--good)}
+.status{display:flex;align-items:center;gap:7px;padding:5px 12px;border-radius:20px;background:var(--surface-2);border:1px solid var(--line)}
+.status-dot{width:8px;height:8px;border-radius:50%}
+.status-dot.ready{background:var(--good)}
+.status-dot.running{background:var(--accent);animation:pulse 1s infinite}
+.status-dot.error{background:var(--bad)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.status-label{font-size:12px;color:var(--ink-2)}
 
-.case-item{
-  border-radius:6px;
-  padding:10px 10px;
-  cursor:pointer;
-  margin-bottom:2px;
-  transition:background 0.15s;
-  position:relative;
-}
-.case-item:hover{background:var(--graphite-3);}
-.case-item.active{background:var(--midnight-dim);border-left:2px solid var(--tobacco);}
-.case-id{
-  font-family:'JetBrains Mono',monospace;
-  font-size:10px;color:var(--tobacco);margin-bottom:3px;
-}
-.case-meta{font-size:11px;color:var(--text-primary);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.case-badges{display:flex;gap:4px;align-items:center;margin-top:4px;}
-.badge{
-  font-size:8px;font-weight:600;letter-spacing:0.08em;
-  text-transform:uppercase;padding:2px 5px;border-radius:3px;
-}
-.badge-accept{background:rgba(107,111,78,0.25);color:var(--olive);}
-.badge-revise{background:rgba(138,90,43,0.25);color:var(--tobacco);}
-.badge-human{background:rgba(75,30,35,0.35);color:#C97B82;}
-.badge-loops{background:rgba(28,36,48,0.5);color:var(--text-muted);border:1px solid var(--border);}
-.score-pill{
-  margin-left:auto;
-  font-family:'JetBrains Mono',monospace;
-  font-size:9px;font-weight:500;
-  color:var(--bone-dim);
-}
-.sidebar-footer{
-  padding:12px 16px;
-  border-top:1px solid var(--border);
-}
-.new-case-btn{
-  width:100%;padding:9px;
-  background:var(--merlot);color:var(--bone);
-  border:none;border-radius:6px;
-  font-family:'Inter',sans-serif;font-size:12px;font-weight:500;
-  cursor:pointer;letter-spacing:0.03em;
-  transition:background 0.15s;
-}
-.new-case-btn:hover{background:#5C242A;}
+/* ── Section headings ──────────────────────────────────────────────────── */
+.section-head{display:flex;align-items:baseline;gap:12px;margin:0 0 12px}
+.section-head h2{font-size:13px;font-weight:650;letter-spacing:.02em}
+.section-head .step{font-family:var(--mono);font-size:11px;color:var(--accent);background:var(--accent-dim);padding:1px 8px;border-radius:20px}
+.section-head p{font-size:12px;color:var(--muted)}
+.section{margin-bottom:28px}
 
-/* ── Main ────────────────────────────────────────────── */
-.main{flex:1;display:flex;flex-direction:column;overflow:hidden;}
+/* ── Evidence cards ────────────────────────────────────────────────────── */
+.input-zone{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+#drop_case{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px 18px;padding:20px 22px}
+#drop_case .drop-icon{grid-row:1/span 3;font-size:30px;margin:0;width:56px;height:56px;border-radius:12px;background:var(--accent-dim);display:grid;place-items:center}
+#drop_case .drop-label,#drop_case .drop-title,#drop_case .drop-hint,#drop_case .drop-filename{grid-column:2}
+#drop_case .drop-folder-btn{grid-column:3;grid-row:1/span 3;margin:0}
+@media (max-width:1100px){.input-zone{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.input-zone{grid-template-columns:1fr}}
+.drop-card{border:1px dashed var(--line-strong);border-radius:var(--r);background:var(--surface);padding:18px;position:relative;cursor:pointer;transition:border-color .15s,background .15s,transform .15s}
+.drop-card:hover,.drop-card.drag-over{border-color:var(--accent);background:linear-gradient(0deg,var(--accent-dim),var(--accent-dim)),var(--surface)}
+.drop-card.drag-over{transform:translateY(-1px)}
+.drop-card.has-file{border-style:solid;border-color:rgba(127,174,122,.45)}
+.drop-card.has-file::after{content:"✓";position:absolute;top:12px;right:14px;width:20px;height:20px;border-radius:50%;background:var(--good-dim);color:var(--good);font-size:11px;font-weight:700;display:grid;place-items:center}
+#drop_case.has-file::after{display:none}
+.drop-label{font-size:10px;font-weight:650;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin-bottom:8px}
+.drop-icon{font-size:22px;margin-bottom:6px}
+.drop-title{font-size:15px;font-weight:600;margin-bottom:4px}
+.drop-hint{font-size:11.5px;color:var(--muted);line-height:1.5}
+.drop-filename{font-family:var(--mono);font-size:11px;color:var(--good);margin-top:8px;display:none}
+.drop-card.has-file .drop-filename{display:block}
+.drop-card.has-file .drop-hint{display:none}
+input[type=file]{display:none}
+.drop-folder-btn{margin-top:12px;background:var(--surface-2);border:1px solid var(--line-strong);border-radius:var(--r-sm);color:var(--ink-2);font-size:11.5px;padding:6px 11px;cursor:pointer;transition:border-color .15s,color .15s}
+.drop-folder-btn:hover{border-color:var(--accent);color:var(--ink)}
 
-/* Top bar */
-.topbar{
-  display:flex;align-items:center;justify-content:space-between;
-  padding:0 24px;height:52px;
-  border-bottom:1px solid var(--border);
-  background:var(--graphite-2);flex-shrink:0;
-}
-.topbar-title{
-  font-family:'Cormorant Garamond',serif;
-  font-size:15px;font-weight:400;letter-spacing:0.04em;
-  color:var(--bone);
-}
-.topbar-sub{font-size:11px;color:var(--text-muted);margin-left:10px;}
-.topbar-right{display:flex;align-items:center;gap:10px;}
-.status-dot{width:7px;height:7px;border-radius:50%;}
-.status-dot.ready{background:var(--olive);}
-.status-dot.running{background:var(--tobacco);animation:pulse 1s infinite;}
-.status-dot.error{background:var(--merlot);}
-@keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.4;}}
-.status-label{font-size:11px;color:var(--text-muted);}
+/* ── Panels (evidence details, pipeline) ───────────────────────────────── */
+.human-input-zone{margin-top:14px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);overflow:hidden}
+.human-input-header{display:flex;align-items:center;gap:10px;padding:13px 18px;border-bottom:1px solid var(--line)}
+.human-input-label{font-size:12.5px;font-weight:650}
+.human-input-sub{font-size:11.5px;color:var(--muted);margin-left:auto;text-align:right}
+.human-input-body{padding:16px 18px}
+.audio-zone{display:none}
+.audio-zone.visible{display:block}
+.pipeline-zone .human-input-header{border-bottom:none}
+.pipeline-steps{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-left:auto}
+.pipeline-steps span{font-size:11px;padding:3px 9px;border-radius:20px;background:var(--surface-2);border:1px solid var(--line);color:var(--ink-2)}
+.pipeline-steps i{font-style:normal;color:var(--dim);font-size:11px}
 
-/* ── Content area ────────────────────────────────────── */
-.content{flex:1;overflow:auto;display:flex;flex-direction:column;}
-.content::-webkit-scrollbar{width:4px;}
-.content::-webkit-scrollbar-thumb{background:var(--border-strong);}
+.constraint-row{display:flex;gap:12px;margin-bottom:6px;align-items:center}
+.constraint-label{font-size:10.5px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);width:110px;flex-shrink:0}
+.constraint-input{flex:1;background:var(--surface-2);border:1px solid var(--line-strong);border-radius:var(--r-sm);padding:8px 11px;color:var(--ink);font-family:var(--mono);font-size:12px;outline:none;transition:border-color .15s}
+.constraint-input:focus{border-color:var(--accent)}
+.constraint-input:read-only{color:var(--ink-2);background:var(--surface)}
+.constraint-input::placeholder{color:var(--dim)}
+.constraint-hint{font-size:11px;color:var(--dim);margin:0 0 14px;padding-left:122px;line-height:1.55}
+.ev-group:empty{display:none}
+.ev-group{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.ev-group-title{font-size:10.5px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin-bottom:8px}
+.ev-file-row{display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:var(--r-sm);background:var(--surface-2);margin-bottom:5px}
+.ev-file-row .audio-clip-name{flex:1;width:auto}
+.audio-clip-row{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.audio-clip-name{font-family:var(--mono);font-size:11.5px;color:var(--ink-2);width:190px;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.audio-clip-row .constraint-input{min-width:0}
+.audio-clip-row .audio-clip-time{flex:0 0 210px;color-scheme:dark}
+.audio-clip-row .audio-clip-source{flex:0 0 160px}
+.audio-clip-remove{background:none;border:1px solid var(--line-strong);border-radius:var(--r-sm);color:var(--muted);font-size:11px;padding:4px 8px;cursor:pointer}
+.audio-clip-remove:hover{border-color:var(--bad);color:var(--bad)}
+.audio-clip-head{display:flex;gap:8px;margin:4px 0 8px;font-size:10.5px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
 
-/* ── Input Zone ──────────────────────────────────────── */
-.input-zone{
-  padding:24px 24px 0;
-  display:grid;grid-template-columns:repeat(3,1fr);gap:16px;
-}
-@media (max-width:1200px){.input-zone{grid-template-columns:1fr 1fr;}}
-.ev-group:empty{display:none;}
-.ev-group{margin-top:12px;}
-.ev-group-title{font-size:9px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);margin-bottom:6px;}
-.ev-file-row{display:flex;gap:8px;align-items:center;margin-bottom:6px;}
-.ev-file-row .audio-clip-name{flex:1;width:auto;}
+/* ── Run bar (sticks to the bottom of the view while inputs are long) ──── */
+.run-section{position:sticky;bottom:0;z-index:5;margin-top:18px;display:flex;gap:10px;align-items:center;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r);background:rgba(22,23,26,.92);backdrop-filter:blur(8px)}
+.run-btn{padding:10px 22px;background:var(--brand);color:#f6e9dc;border:none;border-radius:8px;font-size:13px;font-weight:650;cursor:pointer;display:flex;align-items:center;gap:8px;transition:background .15s,transform .1s}
+.run-btn:hover{background:var(--brand-hover)}
+.run-btn:active{transform:scale(.98)}
+.run-btn:disabled{opacity:.45;cursor:not-allowed}
+.run-btn .spinner{width:14px;height:14px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;display:none}
+.run-btn.running .spinner{display:block}
+.run-btn.running .run-icon{display:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.clear-btn{padding:10px 16px;background:transparent;color:var(--ink-2);border:1px solid var(--line-strong);border-radius:8px;font-size:12.5px;cursor:pointer}
+.clear-btn:hover{color:var(--ink);border-color:var(--muted)}
+.progress-bar-wrap{flex:1;height:5px;background:var(--surface-3);border-radius:4px;overflow:hidden;display:none;min-width:80px}
+.progress-bar-wrap.visible{display:block}
+.progress-bar{height:100%;width:0%;background:var(--accent);border-radius:4px;transition:width .4s ease}
+.progress-bar.indeterminate{width:40%!important;transition:none;animation:progress-indeterminate 1.1s ease-in-out infinite}
+@keyframes progress-indeterminate{0%{margin-left:-40%}100%{margin-left:100%}}
+.progress-label{font-size:11.5px;color:var(--muted);max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-.drop-card{
-  border:1px solid var(--border-strong);
-  border-radius:10px;
-  background:var(--graphite-2);
-  padding:20px;
-  position:relative;
-  transition:border-color 0.2s,background 0.2s;
-  cursor:pointer;
-}
-.drop-card:hover,.drop-card.drag-over{
-  border-color:var(--tobacco);
-  background:rgba(138,90,43,0.05);
-}
-.drop-card.has-file{border-color:var(--olive);}
-.drop-label{
-  font-size:9px;font-weight:600;letter-spacing:0.14em;
-  text-transform:uppercase;color:var(--text-dim);
-  margin-bottom:10px;
-}
-.drop-icon{
-  font-size:28px;margin-bottom:8px;
-  filter:grayscale(0.5);
-}
-.drop-title{
-  font-family:'Cormorant Garamond',serif;
-  font-size:16px;font-weight:400;color:var(--bone);
-  margin-bottom:4px;
-}
-.drop-hint{font-size:11px;color:var(--text-muted);}
-.drop-filename{
-  font-family:'JetBrains Mono',monospace;
-  font-size:10px;color:var(--olive);
-  margin-top:8px;display:none;
-}
-.drop-card.has-file .drop-filename{display:block;}
-.drop-card.has-file .drop-hint{display:none;}
-input[type=file]{display:none;}
-.drop-folder-btn{
-  margin-top:10px;background:none;border:1px solid var(--border);border-radius:5px;
-  color:var(--text-muted);font-size:10px;padding:4px 8px;cursor:pointer;
-}
-.drop-folder-btn:hover{border-color:var(--tobacco);color:var(--bone);}
+/* ── Empty state ───────────────────────────────────────────────────────── */
+.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px 20px;color:var(--dim);text-align:center;gap:8px;border:1px dashed var(--line);border-radius:var(--r);margin-top:22px}
+.empty-icon{font-size:30px;opacity:.6}
+.empty-title{font-size:15px;font-weight:600;color:var(--ink-2)}
+.empty-sub{font-size:12px;line-height:1.65;max-width:420px}
 
-/* ── Audio Evidence ──────────────────────────────────── */
-.audio-zone{display:none;}
-.audio-zone.visible{display:block;}
-.audio-zone .human-input-header{cursor:default;}
-.audio-zone .human-input-body{display:block;}
-.audio-clip-row{display:flex;gap:8px;align-items:center;margin-bottom:8px;}
-.audio-clip-name{
-  font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--olive);
-  width:180px;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
-.audio-clip-row .constraint-input{min-width:0;}
-.audio-clip-row .audio-clip-time{flex:0 0 200px;color-scheme:dark;}
-.audio-clip-row .audio-clip-source{flex:0 0 150px;}
-.audio-clip-remove{
-  background:none;border:1px solid var(--border);border-radius:5px;
-  color:var(--text-muted);font-size:11px;padding:5px 8px;cursor:pointer;
-}
-.audio-clip-remove:hover{border-color:var(--merlot);color:var(--bone);}
-.audio-clip-head{
-  display:flex;gap:8px;margin:12px 0 6px;
-  font-size:9px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);
-}
+/* ── Results ───────────────────────────────────────────────────────────── */
+.output-section{display:none;flex-direction:column;gap:16px;margin-top:30px;scroll-margin-top:12px}
+.output-section.visible{display:flex}
+.summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media (max-width:1000px){.summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.summary-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px}
+.summary-card-label{font-size:10.5px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin-bottom:8px}
+.summary-card-value{font-size:28px;font-weight:650;line-height:1;letter-spacing:-.01em}
+.summary-card-sub{font-size:11.5px;color:var(--muted);margin-top:6px}
+.val-accept{color:var(--good)} .val-revise{color:var(--warn)} .val-human{color:var(--bad)} .val-bone{color:var(--ink)}
 
-/* ── Human Input ─────────────────────────────────────── */
-.human-input-zone{
-  margin:16px 24px 0;
-  border:1px solid var(--border);
-  border-radius:10px;
-  background:var(--graphite-2);
-  overflow:hidden;
-}
-.human-input-header{
-  display:flex;align-items:center;gap:8px;
-  padding:12px 16px;
-  border-bottom:1px solid var(--border);
-  cursor:pointer;
-  user-select:none;
-}
-.human-input-toggle{
-  width:18px;height:18px;border-radius:50%;
-  background:rgba(230,224,214,0.06);
-  display:flex;align-items:center;justify-content:center;
-  font-size:10px;transition:background 0.15s;
-}
-.human-input-header:hover .human-input-toggle{background:rgba(230,224,214,0.12);}
-.human-input-label{
-  font-size:11px;font-weight:500;color:var(--bone);
-}
-.human-input-sub{font-size:10px;color:var(--text-muted);margin-left:auto;}
-.human-input-body{padding:14px 16px;display:none;}
-.human-input-body.open{display:block;}
-.constraint-row{display:flex;gap:8px;margin-bottom:8px;align-items:flex-start;}
-.constraint-label{
-  font-size:9px;font-weight:600;letter-spacing:0.1em;
-  text-transform:uppercase;color:var(--text-dim);
-  width:100px;flex-shrink:0;padding-top:7px;
-}
-.constraint-input{
-  flex:1;background:var(--graphite-3);
-  border:1px solid var(--border);border-radius:5px;
-  padding:6px 10px;color:var(--bone);
-  font-family:'JetBrains Mono',monospace;font-size:11px;
-  outline:none;transition:border-color 0.15s;
-}
-.constraint-input:focus{border-color:var(--tobacco);}
-.constraint-input::placeholder{color:var(--text-dim);}
-.constraint-hint{font-size:10px;color:var(--text-dim);margin-top:4px;padding-left:108px;}
-.config-row{display:flex;gap:24px;margin-top:12px;}
-.config-item{display:flex;align-items:center;gap:8px;}
-.config-item label{font-size:11px;color:var(--text-muted);}
-.toggle-switch{
-  position:relative;width:32px;height:17px;
-}
-.toggle-switch input{opacity:0;width:0;height:0;}
-.toggle-slider{
-  position:absolute;inset:0;
-  background:var(--graphite-3);border:1px solid var(--border-strong);
-  border-radius:17px;cursor:pointer;transition:0.2s;
-}
-.toggle-slider:before{
-  content:'';position:absolute;
-  width:11px;height:11px;border-radius:50%;
-  background:var(--text-dim);
-  left:2px;top:2px;transition:0.2s;
-}
-.toggle-switch input:checked + .toggle-slider{background:var(--olive);border-color:var(--olive);}
-.toggle-switch input:checked + .toggle-slider:before{transform:translateX(15px);background:white;}
+.tabs-bar{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;background:var(--bg)}
+.output-tabs{display:flex;gap:2px;background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:3px;overflow-x:auto;max-width:100%}
+.output-tab{padding:7px 14px;border-radius:7px;font-size:12px;font-weight:550;color:var(--muted);cursor:pointer;border:none;background:transparent;white-space:nowrap;transition:background .15s,color .15s}
+.output-tab.active{background:var(--surface-3);color:var(--ink)}
+.output-tab:hover:not(.active){color:var(--ink-2)}
+.tab-panel{display:none}
+.tab-panel.active{display:block;animation:fade .18s ease}
+@keyframes fade{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
 
-/* ── Evidence Tape Divider (signature element) ────────── */
-.evidence-tape{
-  margin:20px 24px;height:22px;
-  background:repeating-linear-gradient(
-    -45deg,
-    rgba(138,90,43,0.18) 0px,
-    rgba(138,90,43,0.18) 10px,
-    rgba(138,90,43,0.06) 10px,
-    rgba(138,90,43,0.06) 20px
-  );
-  border-radius:3px;
-  border:1px solid rgba(138,90,43,0.25);
-  display:flex;align-items:center;justify-content:center;
-  position:relative;overflow:hidden;
-}
-.evidence-tape-label{
-  font-size:8px;font-weight:700;letter-spacing:0.22em;
-  text-transform:uppercase;color:var(--tobacco);
-  background:var(--graphite);padding:3px 12px;border-radius:2px;
-  position:relative;z-index:1;
-}
+.panel,.timeline-wrap,.critique-card,.decision-card,.explain-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.panel-header{display:flex;align-items:center;justify-content:space-between;padding:13px 18px;border-bottom:1px solid var(--line)}
+.panel-title{font-size:12px;font-weight:650;letter-spacing:.02em}
+.panel-count{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.output-body{max-height:min(68vh,760px);overflow-y:auto}
 
-/* ── Run Button ──────────────────────────────────────── */
-.run-section{
-  padding:0 24px;
-  display:flex;gap:10px;align-items:center;
-}
-.run-btn{
-  padding:11px 28px;
-  background:var(--merlot);color:var(--bone);
-  border:none;border-radius:7px;
-  font-family:'Inter',sans-serif;font-size:13px;font-weight:600;
-  letter-spacing:0.04em;cursor:pointer;
-  transition:background 0.15s,transform 0.1s;
-  display:flex;align-items:center;gap:8px;
-}
-.run-btn:hover{background:#5C242A;}
-.run-btn:active{transform:scale(0.98);}
-.run-btn:disabled{opacity:0.4;cursor:not-allowed;}
-.run-btn .spinner{
-  width:14px;height:14px;
-  border:2px solid rgba(230,224,214,0.3);
-  border-top-color:var(--bone);
-  border-radius:50%;
-  animation:spin 0.7s linear infinite;
-  display:none;
-}
-.run-btn.running .spinner{display:block;}
-.run-btn.running .run-icon{display:none;}
-@keyframes spin{to{transform:rotate(360deg);}}
+/* timeline */
+.event-row{display:grid;grid-template-columns:118px 170px minmax(0,1fr) 70px;border-bottom:1px solid var(--line);align-items:stretch}
+.event-row:last-child{border-bottom:none}
+.event-row:hover{background:var(--surface-2)}
+.event-row.head{position:sticky;top:0;z-index:1;background:var(--surface);font-size:10.5px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.event-row.head>div{padding:8px 14px}
+.event-time{padding:10px 14px;font-family:var(--mono);font-size:11px;color:var(--ink-2);line-height:1.35}
+.event-time small{display:block;color:var(--dim);font-size:10px}
+.event-entity{padding:10px 14px;min-width:0}
+.entity-alias{font-family:var(--mono);font-size:11px;color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.entity-role{font-size:10.5px;color:var(--muted);margin-top:2px}
+.event-action{padding:10px 14px;display:flex;align-items:center;gap:8px;min-width:0}
+.action-tag{font-size:9.5px;font-weight:650;letter-spacing:.05em;text-transform:uppercase;padding:2px 7px;border-radius:4px;background:var(--surface-3);color:var(--ink-2);flex-shrink:0}
+.action-tag.suspect{background:var(--bad-dim);color:var(--bad)}
+.action-tag.witness{background:var(--info-dim);color:var(--info)}
+.event-content{font-size:12px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.event-conf{padding:10px 14px;display:flex;align-items:center;justify-content:flex-end}
+.conf-bar{height:4px;border-radius:2px;background:var(--surface-3);width:42px;overflow:hidden}
+.conf-fill{height:100%;border-radius:2px}
+.conf-label{font-family:var(--mono);font-size:10.5px;color:var(--ink-2)}
+.conflict-flag{width:7px;height:7px;border-radius:50%;background:var(--bad);flex-shrink:0}
 
-.clear-btn{
-  padding:11px 18px;
-  background:transparent;color:var(--text-muted);
-  border:1px solid var(--border-strong);border-radius:7px;
-  font-family:'Inter',sans-serif;font-size:12px;
-  cursor:pointer;transition:color 0.15s,border-color 0.15s;
-}
-.clear-btn:hover{color:var(--bone);border-color:var(--text-muted);}
+/* critique */
+.critique-wrap{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr);gap:14px}
+@media (max-width:1000px){.critique-wrap{grid-template-columns:1fr}}
+.issue-row{padding:12px 18px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:flex-start}
+.issue-row:last-child{border-bottom:none}
+.severity-pill{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:20px;flex-shrink:0;min-width:68px;text-align:center}
+.sev-blocking{background:var(--bad-dim);color:var(--bad)}
+.sev-warning{background:var(--warn-dim);color:var(--warn)}
+.sev-info{background:var(--info-dim);color:var(--info)}
+.issue-check{font-size:12px;font-weight:600;color:var(--ink);margin-bottom:3px;text-transform:capitalize}
+.issue-detail{font-size:12px;color:var(--ink-2);line-height:1.55}
+.score-section{display:flex;flex-direction:column;align-items:center;padding:28px 18px}
+.score-ring{position:relative;width:120px;height:120px}
+.score-ring svg{transform:rotate(-90deg)}
+.score-ring-bg{stroke:var(--surface-3);fill:none;stroke-width:8}
+.score-ring-fill{fill:none;stroke-width:8;stroke-linecap:round;transition:stroke-dashoffset 1s ease}
+.score-number{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.score-big{font-size:32px;font-weight:650;line-height:1}
+.score-unit{font-size:11px;color:var(--muted)}
+.score-verdict{margin-top:14px;font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase}
+.score-loops{font-size:11.5px;color:var(--muted);margin-top:4px}
 
-.progress-bar-wrap{
-  flex:1;height:4px;background:var(--graphite-3);
-  border-radius:2px;overflow:hidden;display:none;
-}
-.progress-bar-wrap.visible{display:block;}
-.progress-bar{
-  height:100%;width:0%;background:var(--tobacco);
-  border-radius:2px;transition:width 0.4s ease;
-}
-.progress-bar.indeterminate{
-  width:40%!important;transition:none;
-  animation:progress-indeterminate 1.1s ease-in-out infinite;
-}
-@keyframes progress-indeterminate{
-  0%{margin-left:-40%;}
-  100%{margin-left:100%;}
-}
-.progress-label{font-size:10px;color:var(--text-muted);}
+/* explainability, outputs, evaluation */
+.explain-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+@media (max-width:1000px){.explain-grid{grid-template-columns:1fr}}
+.explain-card{padding:18px}
+.explain-card.wide{grid-column:1/-1}
+.explain-title{font-size:13px;font-weight:650;margin-bottom:14px}
+.chain-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.chain-node{padding:4px 10px;border-radius:5px;font-size:10.5px;font-weight:600}
+.chain-arrow{color:var(--dim);font-size:12px}
+.causal-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:12px}
+.causal-row:last-child{border-bottom:none}
+.causal-src{color:var(--accent);font-family:var(--mono);font-size:11px}
+.causal-tgt{color:var(--good);font-family:var(--mono);font-size:11px}
+.causal-conf{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted)}
+.causal-type{font-size:9.5px;padding:1px 6px;border-radius:4px;background:var(--surface-3);color:var(--muted)}
+.entity-scroll{max-height:520px;overflow-y:auto;padding-right:6px}
+.entity-cluster{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.alias-chip{font-family:var(--mono);font-size:10.5px;padding:3px 8px;border-radius:5px;border:1px solid var(--line-strong);color:var(--ink-2)}
+.entity-label{font-size:12px;font-weight:600;margin-bottom:6px}
+.entity-conf-bar{height:3px;background:var(--surface-3);border-radius:2px;margin:6px 0 4px;overflow:hidden}
+.entity-conf-fill{height:100%;border-radius:2px;background:var(--good)}
+.mini-label{font-size:10.5px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:14px 0 8px}
+.output-file-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.output-file-row:last-of-type{border-bottom:none}
+.output-file-icon{font-size:20px;flex-shrink:0;width:38px;height:38px;border-radius:9px;background:var(--surface-2);display:grid;place-items:center}
+.output-file-info{flex:1;min-width:0}
+.output-file-name{font-size:12.5px;font-weight:600;margin-bottom:2px}
+.output-file-path{font-family:var(--mono);font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.output-file-link{flex-shrink:0;font-size:11px;font-weight:650;letter-spacing:.03em;color:var(--accent);text-decoration:none;padding:6px 12px;border:1px solid rgba(201,138,61,.4);border-radius:var(--r-sm);transition:background .15s}
+.output-file-link:hover{background:var(--accent-dim)}
+.note{margin-top:12px;font-size:11.5px;color:var(--muted);line-height:1.6}
+.eval-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.eval-table td{padding:8px 10px;border-bottom:1px solid var(--line)}
+.eval-table tr:hover td{background:var(--surface-2)}
+.eval-table td:last-child{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}
+.eval-summary{white-space:pre-wrap;font-family:var(--mono);font-size:11.5px;line-height:1.6;color:var(--ink-2);max-height:none}
+.link-row{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}
 
-/* ── Output Section ──────────────────────────────────── */
-.output-section{
-  padding:20px 24px 24px;
-  display:none;flex-direction:column;gap:16px;
-}
-.output-section.visible{display:flex;}
+/* iteration log */
+.iter-table{width:100%;border-collapse:collapse}
+.iter-table th{font-size:10.5px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--surface)}
+.iter-table td{padding:10px 14px;border-bottom:1px solid var(--line);font-size:12px;color:var(--ink-2);vertical-align:top}
+.iter-table tr:last-child td{border-bottom:none}
+.iter-table td:first-child{font-family:var(--mono);color:var(--accent)}
 
-/* Output tab row */
-.output-tabs{
-  display:flex;gap:2px;
-  background:var(--graphite-2);
-  border:1px solid var(--border);
-  border-radius:8px;padding:3px;
-  width:fit-content;
-}
-.output-tab{
-  padding:6px 14px;border-radius:6px;
-  font-size:11px;font-weight:500;
-  color:var(--text-muted);cursor:pointer;
-  transition:background 0.15s,color 0.15s;
-  border:none;background:transparent;
-}
-.output-tab.active{
-  background:var(--midnight);color:var(--bone);
-}
-.output-tab:hover:not(.active){color:var(--bone-dim);}
+/* showrunner */
+.decision-card{padding:20px}
+.decision-action{display:flex;align-items:flex-start;gap:32px;margin-bottom:16px;flex-wrap:wrap}
+.action-label{font-size:10.5px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin-bottom:4px}
+.action-value{font-size:20px;font-weight:650;text-transform:capitalize}
+.reasoning-text{font-size:12.5px;color:var(--ink-2);line-height:1.7;padding:12px 14px;background:var(--surface-2);border-radius:var(--r-sm)}
+.stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
+.stat{background:var(--surface-2);border-radius:var(--r-sm);padding:12px;text-align:center}
+.stat b{display:block;font-size:22px;font-weight:650;margin-top:2px}
+.output-case-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:20px;font-size:11px;font-weight:650;letter-spacing:.06em;text-transform:uppercase}
+.oc-clear{background:var(--good-dim);color:var(--good)}
+.oc-partial{background:var(--warn-dim);color:var(--warn)}
+.oc-ambiguous{background:var(--bad-dim);color:var(--bad)}
+.empty-row{padding:22px;text-align:center;color:var(--muted);font-size:12px}
 
-.tab-panel{display:none;}
-.tab-panel.active{display:block;}
 
-/* ── Summary Cards ───────────────────────────────────── */
-.summary-grid{
-  display:grid;grid-template-columns:repeat(4,1fr);gap:12px;
-  margin-bottom:16px;
-}
-.summary-card{
-  background:var(--graphite-2);border:1px solid var(--border);
-  border-radius:8px;padding:14px 16px;
-}
-.summary-card-label{
-  font-size:9px;font-weight:600;letter-spacing:0.12em;
-  text-transform:uppercase;color:var(--text-dim);
-  margin-bottom:6px;
-}
-.summary-card-value{
-  font-family:'Cormorant Garamond',serif;
-  font-size:28px;font-weight:500;
-  line-height:1;
-}
-.summary-card-sub{font-size:10px;color:var(--text-muted);margin-top:4px;}
-.val-accept{color:var(--olive);}
-.val-revise{color:var(--tobacco);}
-.val-human{color:#C97B82;}
-.val-bone{color:var(--bone);}
+/* ── Live pipeline stepper ─────────────────────────────────────────────── */
+.stage-now{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.stage-now .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+.stage-now.running{color:var(--ink)} .stage-now.running .dot{background:var(--accent);animation:pulse 1s infinite}
+.stage-now.done .dot{background:var(--good)} .stage-now.failed{color:var(--bad)} .stage-now.failed .dot{background:var(--bad)}
+.stepper{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:14px 18px 18px;border-top:1px solid var(--line)}
+.step-arrow{color:var(--dim);font-size:12px}
+.stp{display:flex;align-items:center;gap:8px;padding:7px 12px 7px 8px;border-radius:24px;border:1px solid var(--line-strong);background:var(--surface-2);font-size:12px;color:var(--ink-2);white-space:nowrap;transition:border-color .2s,background .2s,color .2s}
+.stp .ic{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;font-weight:700;background:var(--surface-3);color:var(--muted);flex-shrink:0}
+.stp .sub{font-size:10.5px;color:var(--muted);margin-left:2px}
+.stp.done{border-color:rgba(127,174,122,.45);color:var(--ink)} .stp.done .ic{background:var(--good-dim);color:var(--good)}
+.stp.running{border-color:var(--accent);background:var(--accent-dim);color:var(--ink);box-shadow:0 0 0 3px rgba(201,138,61,.12)}
+.stp.running .ic{background:transparent;border:2px solid rgba(201,138,61,.35);border-top-color:var(--accent);animation:spin .8s linear infinite;font-size:0}
+.stp.failed{border-color:var(--bad);background:var(--bad-dim);color:var(--ink)} .stp.failed .ic{background:transparent;color:var(--bad)}
+.stp.skipped{opacity:.4;border-style:dashed} .stp.skipped .ic{background:transparent}
+.stp-group{display:flex;align-items:center;gap:6px;padding:5px 6px 5px 10px;border-radius:26px;border:1px dashed var(--line-strong)}
+.stp-group>.lbl{font-size:10.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-right:2px}
+.stp-group .stp{padding:5px 10px 5px 6px;font-size:11.5px}
+.stp-group .stp .ic{width:17px;height:17px;font-size:9.5px}
+.stp.running .ic{font-size:0!important}
+.loop-group{border-color:rgba(201,138,61,.35)}
+.loop-group>.lbl{color:var(--accent)}
+.stepper-note{flex-basis:100%;font-size:11px;color:var(--dim);margin-top:2px}
 
-/* ── Timeline Panel ──────────────────────────────────── */
-.timeline-wrap{
-  background:var(--graphite-2);
-  border:1px solid var(--border);
-  border-radius:8px;overflow:hidden;
-}
-.panel-header{
-  display:flex;align-items:center;justify-content:space-between;
-  padding:12px 16px;border-bottom:1px solid var(--border);
-}
-.panel-title{
-  font-size:11px;font-weight:600;letter-spacing:0.1em;
-  text-transform:uppercase;color:var(--text-muted);
-}
-.panel-count{
-  font-family:'JetBrains Mono',monospace;
-  font-size:10px;color:var(--text-dim);
-}
-.timeline-events{padding:0;}
+/* ── Results v3 ────────────────────────────────────────────────────────── */
+.tab-intro{font-size:12.5px;color:var(--muted);margin:2px 0 14px;max-width:900px;line-height:1.55}
+.inline-link{color:var(--accent);text-decoration:none;margin-left:6px;cursor:pointer}
+.inline-link:hover{text-decoration:underline}
+.res-header{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,2fr);gap:14px}
+@media (max-width:1100px){.res-header{grid-template-columns:1fr}}
+.verdict-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;display:flex;flex-direction:column;gap:10px}
+.verdict-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.verdict-case{font-family:var(--mono);font-size:12px;color:var(--accent)}
+.verdict-big{font-size:22px;font-weight:700;letter-spacing:.02em}
+.verdict-meaning{font-size:12.5px;color:var(--ink-2);line-height:1.55}
+.verdict-why{font-size:12px;color:var(--muted);background:var(--surface-2);border-radius:var(--r-sm);padding:9px 11px;line-height:1.55}
+.verdict-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
+.btn-ghost{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--ink);text-decoration:none;padding:7px 12px;border:1px solid var(--line-strong);border-radius:var(--r-sm);background:var(--surface-2);cursor:pointer}
+.btn-ghost:hover{border-color:var(--accent)}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;cursor:default}
+.kpi.link{cursor:pointer}.kpi.link:hover{border-color:var(--line-strong)}
+.kpi-label{font-size:10.5px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;color:var(--dim)}
+.kpi-value{font-size:26px;font-weight:700;line-height:1.1;margin-top:6px}
+.kpi-sub{font-size:11.5px;color:var(--muted);margin-top:4px}
+.ov-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:1000px){.ov-grid{grid-template-columns:1fr}}
+.bar-row{display:grid;grid-template-columns:150px minmax(0,1fr) 44px;gap:10px;align-items:center;margin:7px 0;font-size:12px}
+.bar-track{height:8px;background:var(--surface-3);border-radius:5px;overflow:hidden}
+.bar-fill{height:100%;border-radius:5px}
+.bar-row b{font-family:var(--mono);font-weight:500;text-align:right;color:var(--ink-2)}
+.q-item{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:12px;line-height:1.5}
+.q-item:last-child{border-bottom:none}
+.q-kind{font-size:9.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:3px 8px;border-radius:20px;flex-shrink:0;height:fit-content;background:var(--surface-3);color:var(--ink-2);white-space:nowrap}
+.deliv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+@media (max-width:1000px){.deliv{grid-template-columns:1fr}}
+.deliv-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:8px;cursor:pointer;transition:border-color .15s}
+.deliv-card:hover{border-color:var(--accent)}
+.deliv-card .t{font-weight:650;font-size:13px;display:flex;align-items:center;gap:8px}
+.deliv-card .d{font-size:12px;color:var(--muted);line-height:1.5}
+.deliv-card .s{font-size:11px;font-weight:650;margin-top:auto}
+.frame-wrap{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;height:min(82vh,980px);position:relative}
+.frame-wrap iframe{width:100%;height:100%;border:0;background:#fff;display:block}
+.frame-wrap.dark iframe{background:#0f1012}
+.frame-missing{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;color:var(--muted);font-size:12.5px;padding:24px;background:var(--surface)}
+.seg{display:inline-flex;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:2px;gap:2px;flex-wrap:wrap}
+.seg button{border:none;background:transparent;color:var(--muted);font-size:11.5px;padding:5px 10px;border-radius:6px;cursor:pointer}
+.seg button.on{background:var(--surface-3);color:var(--ink)}
+.ev-browser{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:14px;align-items:start}
+@media (max-width:1100px){.ev-browser{grid-template-columns:1fr}}
+.ev-list-panel{display:flex;flex-direction:column;max-height:min(80vh,900px)}
+.ev-tools{display:flex;flex-direction:column;gap:8px;padding:14px}
+.ev-list{overflow-y:auto;border-top:1px solid var(--line)}
+.obs-row{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+.obs-row:hover{background:var(--surface-2)}
+.obs-row.sel{background:var(--accent-dim)}
+.obs-id{font-family:var(--mono);font-size:11px;color:var(--accent)}
+.obs-mod{display:inline-block;font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:1px 6px;border-radius:4px;margin-top:4px}
+.mod-video{background:var(--info-dim);color:var(--info)} .mod-audio{background:var(--warn-dim);color:var(--warn)}
+.mod-text{background:var(--surface-3);color:var(--ink-2)} .mod-fir{background:var(--bad-dim);color:var(--bad)}
+.obs-title{font-size:12px;color:var(--ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.obs-meta{font-size:10.5px;color:var(--muted);margin-top:3px;font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev-detail{padding:18px;position:sticky;top:64px;max-height:min(80vh,900px);overflow-y:auto}
+.ev-media{background:var(--surface-2);border-radius:var(--r-sm);padding:14px;margin:10px 0}
+.ev-media video{width:100%;max-height:340px;border-radius:6px;background:#000}
+.ev-media audio{width:100%}
+.ev-quote{border-left:3px solid var(--accent);padding:6px 12px;white-space:pre-wrap;font-size:13px;line-height:1.5}
+.kv{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px}
+.kv td{padding:5px 6px;border-top:1px solid var(--line);vertical-align:top}
+.kv td:first-child{color:var(--muted);width:40%}
+.chip{display:inline-block;font-size:10.5px;padding:2px 8px;border-radius:12px;margin:2px 4px 2px 0;border:1px solid var(--line-strong);color:var(--ink-2)}
+.chip.bad{background:var(--bad-dim);color:var(--bad);border-color:transparent}
+.chip.warn{background:var(--warn-dim);color:var(--warn);border-color:transparent}
+.chip.good{background:var(--good-dim);color:var(--good);border-color:transparent}
+.chip.info{background:var(--info-dim);color:var(--info);border-color:transparent}
+.people-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.person{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;min-width:0}
+.person .nm>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.person .nm .chip{flex-shrink:0}
+.person .nm{font-weight:650;font-size:13px;display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.person .id{font-family:var(--mono);font-size:10.5px;color:var(--muted)}
+.role-suspect{background:var(--bad-dim);color:var(--bad)} .role-victim{background:var(--warn-dim);color:var(--warn)}
+.role-witness{background:var(--info-dim);color:var(--info)} .role-complainant{background:var(--good-dim);color:var(--good)}
+.rounds{display:flex;flex-direction:column;gap:0;margin-bottom:14px}
+.round{display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px}
+.round .rail{display:flex;flex-direction:column;align-items:center}
+.round .num{width:30px;height:30px;border-radius:50%;background:var(--surface-3);display:grid;place-items:center;font-weight:700;font-size:12px}
+.round .line{flex:1;width:2px;background:var(--line-strong);margin:4px 0}
+.round:last-child .line{display:none}
+.round .body{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin-bottom:12px}
+.round .act{font-weight:650;font-size:13px;text-transform:capitalize}
+.gt-panel{padding:16px 18px;display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap}
+.eval-headline{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-bottom:12px}
 
-.event-row{
-  display:flex;gap:0;
-  border-bottom:1px solid var(--border);
-  align-items:stretch;
-}
-.event-row:last-child{border-bottom:none;}
-.event-row:hover{background:rgba(230,224,214,0.02);}
+/* toast */
+.toast{position:fixed;bottom:24px;right:24px;background:var(--surface-2);border:1px solid var(--line-strong);border-left:3px solid var(--good);border-radius:9px;padding:12px 16px;font-size:12.5px;color:var(--ink);box-shadow:0 12px 36px rgba(0,0,0,.5);transform:translateY(90px);opacity:0;transition:transform .3s,opacity .3s;z-index:100;max-width:380px;pointer-events:none}
+.toast.show{transform:translateY(0);opacity:1}
+.toast.err{border-left-color:var(--bad)}
+.toast-label{font-size:10.5px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
 
-.event-time{
-  width:80px;flex-shrink:0;
-  padding:10px 12px;
-  font-family:'JetBrains Mono',monospace;
-  font-size:10px;color:var(--text-dim);
-  border-right:1px solid var(--border);
-  display:flex;align-items:center;
-}
-.event-entity{
-  width:110px;flex-shrink:0;
-  padding:10px 10px;
-  border-right:1px solid var(--border);
-  display:flex;flex-direction:column;justify-content:center;
-}
-.entity-alias{
-  font-family:'JetBrains Mono',monospace;
-  font-size:9px;color:var(--tobacco);
-}
-.entity-role{
-  font-size:9px;color:var(--text-dim);margin-top:1px;
-}
-.event-action{
-  flex:1;padding:10px 12px;
-  display:flex;align-items:center;gap:8px;
-}
-.action-tag{
-  font-size:9px;font-weight:600;letter-spacing:0.08em;
-  text-transform:uppercase;padding:2px 6px;border-radius:3px;
-}
-.action-tag.suspect{background:rgba(75,30,35,0.3);color:#C97B82;}
-.action-tag.witness{background:rgba(28,36,48,0.5);color:#7BA4C9;}
-.event-content{
-  font-size:11px;color:var(--bone-dim);
-}
-.event-conf{
-  width:54px;flex-shrink:0;
-  padding:10px 10px;
-  display:flex;align-items:center;justify-content:flex-end;
-}
-.conf-bar{
-  height:3px;border-radius:2px;
-  background:var(--graphite-3);width:36px;
-  position:relative;overflow:visible;
-}
-.conf-fill{height:100%;border-radius:2px;}
-.conf-label{
-  font-family:'JetBrains Mono',monospace;
-  font-size:9px;color:var(--text-dim);
-}
-.conflict-flag{
-  width:6px;height:6px;border-radius:50%;
-  background:var(--merlot);flex-shrink:0;
-}
-
-/* ── Critique Panel ──────────────────────────────────── */
-.critique-wrap{
-  display:grid;grid-template-columns:1fr 1fr;gap:12px;
-}
-.critique-card{
-  background:var(--graphite-2);border:1px solid var(--border);
-  border-radius:8px;overflow:hidden;
-}
-.issue-row{
-  padding:10px 14px;border-bottom:1px solid var(--border);
-  display:flex;gap:8px;align-items:flex-start;
-}
-.issue-row:last-child{border-bottom:none;}
-.severity-pill{
-  font-size:8px;font-weight:700;letter-spacing:0.1em;
-  text-transform:uppercase;padding:2px 6px;border-radius:3px;
-  flex-shrink:0;margin-top:1px;
-}
-.sev-blocking{background:rgba(75,30,35,0.4);color:#E88B90;}
-.sev-warning{background:rgba(138,90,43,0.35);color:#D4956A;}
-.sev-info{background:rgba(28,36,48,0.6);color:#7BA4C9;}
-.issue-check{
-  font-size:10px;font-weight:500;color:var(--bone-dim);
-  margin-bottom:2px;
-}
-.issue-detail{font-size:10px;color:var(--text-muted);line-height:1.5;}
-
-/* Score dial */
-.score-section{
-  display:flex;flex-direction:column;align-items:center;
-  padding:24px 16px;
-}
-.score-ring{
-  position:relative;width:100px;height:100px;
-}
-.score-ring svg{transform:rotate(-90deg);}
-.score-ring-bg{stroke:var(--graphite-3);fill:none;stroke-width:8;}
-.score-ring-fill{fill:none;stroke-width:8;stroke-linecap:round;transition:stroke-dashoffset 1s ease;}
-.score-number{
-  position:absolute;inset:0;display:flex;flex-direction:column;
-  align-items:center;justify-content:center;
-}
-.score-big{
-  font-family:'Cormorant Garamond',serif;
-  font-size:28px;font-weight:500;color:var(--bone);
-  line-height:1;
-}
-.score-unit{font-size:10px;color:var(--text-dim);}
-.score-verdict{
-  margin-top:12px;font-size:11px;font-weight:500;letter-spacing:0.08em;
-  text-transform:uppercase;
-}
-.score-loops{font-size:10px;color:var(--text-muted);margin-top:4px;}
-
-/* ── Explainability Panel ────────────────────────────── */
-.explain-grid{
-  display:grid;grid-template-columns:1fr 1fr;gap:12px;
-}
-.explain-card{
-  background:var(--graphite-2);border:1px solid var(--border);
-  border-radius:8px;padding:16px;
-}
-.explain-title{
-  font-family:'Cormorant Garamond',serif;
-  font-size:15px;font-weight:400;color:var(--bone);
-  margin-bottom:12px;
-}
-.chain-row{
-  display:flex;align-items:center;gap:6px;
-  margin-bottom:6px;flex-wrap:wrap;
-}
-.chain-node{
-  padding:4px 10px;border-radius:4px;
-  font-size:10px;font-weight:500;
-}
-.chain-arrow{color:var(--text-dim);font-size:12px;}
-.causal-row{
-  display:flex;align-items:center;gap:8px;
-  padding:7px 0;border-bottom:1px solid var(--border);
-  font-size:11px;
-}
-.causal-row:last-child{border-bottom:none;}
-.causal-src{color:var(--tobacco);font-family:'JetBrains Mono',monospace;font-size:9px;}
-.causal-tgt{color:var(--olive);font-family:'JetBrains Mono',monospace;font-size:9px;}
-.causal-conf{
-  margin-left:auto;
-  font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--text-dim);
-}
-.causal-type{
-  font-size:8px;padding:1px 5px;border-radius:2px;
-  background:rgba(28,36,48,0.5);color:var(--text-muted);
-}
-.entity-cluster{
-  display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;
-}
-.alias-chip{
-  font-family:'JetBrains Mono',monospace;
-  font-size:9px;padding:3px 7px;border-radius:4px;
-  border:1px solid var(--border);color:var(--bone-dim);
-}
-.alias-chip.video{border-color:var(--midnight);color:#7BA4C9;}
-.alias-chip.audio{border-color:var(--olive-dim);color:var(--olive);}
-.alias-chip.text{border-color:var(--tobacco-dim);color:var(--tobacco);}
-.entity-label{
-  font-size:10px;font-weight:500;color:var(--bone);margin-bottom:4px;
-}
-.entity-conf-bar{
-  height:2px;background:var(--graphite-3);border-radius:1px;
-  margin-top:6px;margin-bottom:10px;
-}
-.entity-conf-fill{height:100%;border-radius:1px;background:var(--olive);}
-
-/* ── Post-Pipeline Outputs (video + PDF report) ────────── */
-.output-file-row{
-  display:flex;align-items:center;gap:12px;
-  padding:12px 0;border-bottom:1px solid var(--border);
-}
-.output-file-row:last-child{border-bottom:none;}
-.output-file-icon{font-size:20px;flex-shrink:0;filter:grayscale(0.3);}
-.output-file-info{flex:1;min-width:0;}
-.output-file-name{
-  font-size:11px;font-weight:500;color:var(--bone);margin-bottom:2px;
-}
-.output-file-path{
-  font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--text-dim);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
-.output-file-link{
-  flex-shrink:0;
-  font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;
-  color:var(--tobacco);text-decoration:none;
-  padding:5px 12px;border:1px solid var(--tobacco-dim);border-radius:5px;
-  transition:background 0.15s,color 0.15s;
-}
-.output-file-link:hover{background:rgba(138,90,43,0.15);}
-
-/* ── Iter Log ────────────────────────────────────────── */
-.iter-table{width:100%;border-collapse:collapse;}
-.iter-table th{
-  font-size:8px;font-weight:600;letter-spacing:0.12em;
-  text-transform:uppercase;color:var(--text-dim);
-  text-align:left;padding:6px 10px;
-  border-bottom:1px solid var(--border);
-}
-.iter-table td{
-  padding:8px 10px;border-bottom:1px solid var(--border);
-  font-size:10px;color:var(--text-muted);vertical-align:top;
-}
-.iter-table tr:last-child td{border-bottom:none;}
-.iter-table td:first-child{
-  font-family:'JetBrains Mono',monospace;
-  font-size:10px;color:var(--tobacco);
-}
-
-/* ── Showrunner Decision ─────────────────────────────── */
-.decision-card{
-  background:var(--graphite-2);border:1px solid var(--border);
-  border-radius:8px;padding:16px;
-}
-.decision-action{
-  display:flex;align-items:center;gap:10px;margin-bottom:12px;
-}
-.action-label{
-  font-size:9px;font-weight:600;letter-spacing:0.14em;
-  text-transform:uppercase;color:var(--text-dim);
-  margin-bottom:2px;
-}
-.action-value{
-  font-family:'Cormorant Garamond',serif;
-  font-size:20px;font-weight:500;
-}
-.reasoning-text{
-  font-size:11px;color:var(--text-muted);
-  line-height:1.7;padding:10px 12px;
-  background:var(--graphite-3);border-radius:5px;
-  border-left:2px solid var(--tobacco);
-}
-.output-case-badge{
-  display:inline-flex;align-items:center;gap:5px;
-  padding:4px 10px;border-radius:5px;
-  font-size:10px;font-weight:600;letter-spacing:0.1em;
-  text-transform:uppercase;
-}
-.oc-clear{background:rgba(107,111,78,0.25);color:var(--olive);}
-.oc-partial{background:rgba(138,90,43,0.25);color:var(--tobacco);}
-.oc-ambiguous{background:rgba(75,30,35,0.3);color:#C97B82;}
-
-/* ── Empty state ─────────────────────────────────────── */
-.empty-state{
-  flex:1;display:flex;flex-direction:column;
-  align-items:center;justify-content:center;
-  padding:40px;color:var(--text-dim);
-  text-align:center;gap:10px;
-}
-.empty-icon{font-size:32px;filter:grayscale(1);opacity:0.5;}
-.empty-title{
-  font-family:'Cormorant Garamond',serif;
-  font-size:20px;font-weight:300;color:var(--text-muted);
-}
-.empty-sub{font-size:11px;line-height:1.7;max-width:300px;}
-
-/* ── Notification toast ──────────────────────────────── */
-.toast{
-  position:fixed;bottom:24px;right:24px;
-  background:var(--graphite-2);border:1px solid var(--border-strong);
-  border-radius:8px;padding:12px 16px;
-  font-size:12px;color:var(--bone);
-  box-shadow:0 8px 32px rgba(0,0,0,0.5);
-  transform:translateY(80px);opacity:0;
-  transition:transform 0.3s,opacity 0.3s;
-  z-index:100;max-width:320px;
-}
-.toast.show{transform:translateY(0);opacity:1;}
-.toast-label{font-size:9px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:var(--text-dim);margin-bottom:3px;}
-
-/* ── DB connection badge ─────────────────────────────── */
-.db-badge{
-  display:flex;align-items:center;gap:5px;
-  font-size:10px;color:var(--text-muted);
-  padding:4px 10px;border-radius:5px;
-  background:var(--graphite-3);border:1px solid var(--border);
-}
-.db-dot{width:5px;height:5px;border-radius:50%;background:var(--olive);}
-
-/* ── Scrollable output ───────────────────────────────── */
-.output-body{max-height:420px;overflow-y:auto;}
-.output-body::-webkit-scrollbar{width:3px;}
-.output-body::-webkit-scrollbar-thumb{background:var(--border-strong);}
+@media (max-width:860px){.sidebar{display:none}.page{padding:18px 16px 40px}.topbar{padding:0 16px}.db-badge{display:none}
+  .event-row{grid-template-columns:96px minmax(0,1fr) 58px}.event-entity{display:none}.constraint-hint{padding-left:0}}
 </style>
 </head>
 <body>
@@ -736,344 +430,294 @@ input[type=file]{display:none;}
 <!-- ══ SIDEBAR ══════════════════════════════════════════ -->
 <aside class="sidebar">
   <div class="sidebar-header">
-    <div class="brand">
-      ForenSynth
-    </div>
-    <div class="brand-sub" style="margin-top:4px;">Evidence Reconstruction System</div>
+    <div class="brand"><span class="brand-mark">◈</span>ForenSynth</div>
+    <div class="brand-sub">Evidence reconstruction system</div>
   </div>
-
-  <div class="sidebar-label">Case History</div>
-  <div class="sidebar-list" id="caseList">
-    <!-- populated by JS -->
-  </div>
-
+  <div class="sidebar-label">Case history</div>
+  <div class="sidebar-list" id="caseList"></div>
   <div class="sidebar-footer">
-    <button class="new-case-btn" onclick="startNewCase()">+ New Case</button>
+    <button class="new-case-btn" onclick="startNewCase()">+ New case</button>
   </div>
 </aside>
 
 <!-- ══ MAIN ═════════════════════════════════════════════ -->
 <div class="main">
-
-  <!-- Top bar -->
   <div class="topbar">
-    <div style="display:flex;align-items:baseline;gap:0;">
+    <div style="display:flex;align-items:baseline;min-width:0;">
       <span class="topbar-title" id="topbarTitle">New Analysis</span>
       <span class="topbar-sub" id="topbarSub"></span>
     </div>
     <div class="topbar-right">
-      <div class="db-badge">
-        <div class="db-dot"></div>
-        forensynth.db
-      </div>
-      <div style="display:flex;align-items:center;gap:6px;">
-        <div class="status-dot ready" id="statusDot"></div>
-        <span class="status-label" id="statusLabel">Ready</span>
-      </div>
+      <div class="db-badge"><div class="db-dot"></div>forensynth.db</div>
+      <div class="status"><div class="status-dot ready" id="statusDot"></div><span class="status-label" id="statusLabel">Ready</span></div>
     </div>
   </div>
 
-  <!-- Scrollable content -->
+  <!-- The one scroll container: inputs AND results live inside it -->
   <div class="content" id="mainContent">
+    <div class="page">
 
-    <!-- ── Input section ── -->
-    <div id="inputSection">
-      <div class="input-zone">
+      <div id="inputSection">
+        <div class="section">
+          <div class="section-head"><span class="step">1</span><h2>Evidence</h2><p>Load a whole case folder, or add files to each card by hand.</p></div>
+          <div class="input-zone">
 
-        <div class="drop-card" id="drop_manifest"
-             onclick="document.getElementById('dir_manifest').click()"
-             ondragover="handleDragOver(event,'drop_manifest')"
-             ondragleave="handleDragLeave('drop_manifest')"
-             ondrop="handleEvidenceDrop(event,'manifest')">
-          <div class="drop-label">Case Folder</div>
-          <div class="drop-icon">🗂</div>
-          <div class="drop-title">Case Manifest</div>
-          <div class="drop-hint">Pick or drop the case's folder: one <code style="font-size:10px;color:var(--tobacco);">case_manifest.json</code> and the files it lists<br/>Only the listed files are uploaded → every agent, with the manifest's times, clocks and places</div>
-          <div class="drop-filename" id="name_manifest">—</div>
-          <input type="file" id="dir_manifest" webkitdirectory multiple onchange="setCaseFolder(pickedFiles(event.target.files)); event.target.value='';"/>
-        </div>
-        <div class="drop-card" id="drop_obs"
-             onclick="document.getElementById('file_obs').click()"
-             ondragover="handleDragOver(event,'drop_obs')"
-             ondragleave="handleDragLeave('drop_obs')"
-             ondrop="handleEvidenceDrop(event,'obs')">
-          <div class="drop-label">Pipeline Input</div>
-          <div class="drop-icon">📋</div>
-          <div class="drop-title">Observations (obs_only)</div>
-          <div class="drop-hint">Drop <code style="font-size:10px;color:var(--tobacco);">_obs_only.json</code> or click to browse<br/>Ready-made observations, straight to ER</div>
-          <div class="drop-filename" id="name_obs">—</div>
-          <input type="file" id="file_obs" accept=".json" multiple onchange="addEvidence('obs', event.target.files); event.target.value='';"/>
-        </div>
-        <div class="drop-card" id="drop_text"
-             onclick="document.getElementById('file_text').click()"
-             ondragover="handleDragOver(event,'drop_text')"
-             ondragleave="handleDragLeave('drop_text')"
-             ondrop="handleEvidenceDrop(event,'text')">
-          <div class="drop-label">Raw Evidence</div>
-          <div class="drop-icon">📄</div>
-          <div class="drop-title">Text Documents</div>
-          <div class="drop-hint">Drop <code style="font-size:10px;color:var(--tobacco);">.txt .md .eml .json</code> or folders, or click to browse<br/>Statements, chats, emails → Text Agent</div>
-          <div class="drop-filename" id="name_text">—</div>
-          <button type="button" class="drop-folder-btn" title="Pick a folder of text evidence (subfolders included)"
-                  onclick="event.stopPropagation(); document.getElementById('dir_text').click()">📁 Add folder</button>
-          <input type="file" id="file_text" accept=".txt,.md,.eml,.json" multiple onchange="addEvidence('text', event.target.files); event.target.value='';"/>
-          <input type="file" id="dir_text" webkitdirectory multiple onchange="addEvidence('text', event.target.files); event.target.value='';"/>
-        </div>
-        <div class="drop-card" id="drop_audio"
-             onclick="document.getElementById('file_audio').click()"
-             ondragover="handleDragOver(event,'drop_audio')"
-             ondragleave="handleDragLeave('drop_audio')"
-             ondrop="handleEvidenceDrop(event,'audio')">
-          <div class="drop-label">Raw Evidence</div>
-          <div class="drop-icon">🎙</div>
-          <div class="drop-title">Audio Recordings</div>
-          <div class="drop-hint">Drop <code style="font-size:10px;color:var(--tobacco);">.wav .mp3 .m4a .flac .ogg</code> + manifests, or clip folders<br/>Transcribed + speakers → Audio Agent</div>
-          <div class="drop-filename" id="name_audio">—</div>
-          <button type="button" class="drop-folder-btn" title="Pick a clip folder, or a parent folder holding several"
-                  onclick="event.stopPropagation(); document.getElementById('dir_audio').click()">📁 Add folder</button>
-          <input type="file" id="file_audio" accept=".wav,.mp3,.m4a,.flac,.ogg,.json,audio/*" multiple onchange="addAudio(pickedFiles(event.target.files)); event.target.value='';"/>
-          <input type="file" id="dir_audio" webkitdirectory multiple onchange="addAudio(pickedFiles(event.target.files)); event.target.value='';"/>
-        </div>
-        <div class="drop-card" id="drop_video"
-             onclick="document.getElementById('file_video').click()"
-             ondragover="handleDragOver(event,'drop_video')"
-             ondragleave="handleDragLeave('drop_video')"
-             ondrop="handleEvidenceDrop(event,'video')">
-          <div class="drop-label">Raw Evidence</div>
-          <div class="drop-icon">🎞</div>
-          <div class="drop-title">Video Clips</div>
-          <div class="drop-hint">Drop <code style="font-size:10px;color:var(--tobacco);">.mp4 .mov .webm .mkv</code> or folders, or click to browse<br/>CCTV clips → Video Agent (unverified)</div>
-          <div class="drop-filename" id="name_video">—</div>
-          <button type="button" class="drop-folder-btn" title="Pick a folder of video clips (subfolders included)"
-                  onclick="event.stopPropagation(); document.getElementById('dir_video').click()">📁 Add folder</button>
-          <input type="file" id="file_video" accept=".mp4,.mov,.webm,.mkv,video/*" multiple onchange="addEvidence('video', event.target.files); event.target.value='';"/>
-          <input type="file" id="dir_video" webkitdirectory multiple onchange="addEvidence('video', event.target.files); event.target.value='';"/>
-        </div>
-
-        <div class="drop-card" id="drop_fir"
-             onclick="document.getElementById('file_fir').click()"
-             ondragover="handleDragOver(event,'drop_fir')"
-             ondragleave="handleDragLeave('drop_fir')"
-             ondrop="handleEvidenceDrop(event,'fir')">
-          <div class="drop-label">Raw Evidence</div>
-          <div class="drop-icon">📋</div>
-          <div class="drop-title">FIR</div>
-          <div class="drop-hint">Drop the FIR <code style="font-size:10px;color:var(--tobacco);">.txt</code> or its folder<br/>Anchors the case: time window, place, people → FIR Agent</div>
-          <div class="drop-filename" id="name_fir">—</div>
-          <button type="button" class="drop-folder-btn" title="Pick the folder holding the FIR (an FIR_*.txt inside is used)"
-                  onclick="event.stopPropagation(); document.getElementById('dir_fir').click()">📁 Add folder</button>
-          <input type="file" id="file_fir" accept=".txt" onchange="addEvidence('fir', event.target.files); event.target.value='';"/>
-          <input type="file" id="dir_fir" webkitdirectory multiple onchange="addEvidence('fir', event.target.files); event.target.value='';"/>
-        </div>
-
-      </div>
-
-      <!-- Evidence details (shown once any evidence is added) -->
-      <div class="human-input-zone audio-zone" id="evidenceZone">
-        <div class="human-input-header">
-          <span class="human-input-label">Case Evidence</span>
-          <span class="human-input-sub">Everything below is analysed together as one case</span>
-        </div>
-        <div class="human-input-body">
-          <div class="constraint-row">
-            <div class="constraint-label">Case ID</div>
-            <div style="flex:1;">
-              <input class="constraint-input" id="caseIdInput" style="width:100%;" placeholder="CASE_001"/>
+            <div class="drop-card" id="drop_case"
+                 onclick="document.getElementById('dir_case').click()"
+                 ondragover="handleDragOver(event,'drop_case')"
+                 ondragleave="handleDragLeave('drop_case')"
+                 ondrop="handleEvidenceDrop(event,'case')">
+              <div class="drop-icon">🗂</div>
+              <div class="drop-label">Case folder · recommended</div>
+              <div class="drop-title">Cases</div>
+              <div class="drop-hint">Pick or drop a whole case folder (with its <code>case_manifest.json</code>). Each file goes to its card and its agent: FIR, text, audio, video.</div>
+              <div class="drop-filename" id="name_case">—</div>
+              <button type="button" class="drop-folder-btn" id="clear_case" style="display:none;" title="Remove this case and its files"
+                      onclick="event.stopPropagation(); clearCaseFolder()">✕ Remove case</button>
+              <input type="file" id="dir_case" webkitdirectory multiple onchange="setCaseFolder(pickedFiles(event.target.files)); event.target.value='';"/>
             </div>
-          </div>
-          <div class="constraint-hint">A single obs_only file on its own keeps its own case ID (so ground-truth evaluation still applies).</div>
 
-          <div class="constraint-row">
-            <div class="constraint-label">Ground truth</div>
-            <div style="flex:1;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-              <input type="file" id="file_gt" accept=".json" style="display:none"
-                     onchange="setGroundTruth(event.target.files); event.target.value='';"/>
-              <button type="button" class="drop-folder-btn" style="margin:0;"
-                      onclick="document.getElementById('file_gt').click()">Choose file</button>
-              <span id="name_gt" style="font-size:11px;color:var(--text-dim);">Optional</span>
-              <button type="button" class="audio-clip-remove" id="clear_gt" title="Remove" style="display:none;"
-                      onclick="setGroundTruth([])">✕</button>
+            <div class="drop-card" id="drop_fir"
+                 onclick="document.getElementById('file_fir').click()"
+                 ondragover="handleDragOver(event,'drop_fir')"
+                 ondragleave="handleDragLeave('drop_fir')"
+                 ondrop="handleEvidenceDrop(event,'fir')">
+              <div class="drop-label">Raw evidence</div>
+              <div class="drop-icon">📋</div>
+              <div class="drop-title">FIR</div>
+              <div class="drop-hint">The FIR <code>.txt</code> or its folder. Anchors the case → FIR Agent</div>
+              <div class="drop-filename" id="name_fir">—</div>
+              <button type="button" class="drop-folder-btn" title="Pick the folder holding the FIR (an FIR_*.txt inside is used)"
+                      onclick="event.stopPropagation(); document.getElementById('dir_fir').click()">📁 Add folder</button>
+              <input type="file" id="file_fir" accept=".txt" onchange="addEvidence('fir', event.target.files); event.target.value='';"/>
+              <input type="file" id="dir_fir" webkitdirectory multiple onchange="addEvidence('fir', event.target.files); event.target.value='';"/>
             </div>
-          </div>
-          <div class="constraint-hint">The case's ground-truth file (e.g. CASE_ATM_001.json). If given, the run is scored against it - see the Evaluation tab.</div>
 
-          <div id="evList_manifest" class="ev-group"></div>
-          <div id="evList_fir" class="ev-group"></div>
-          <div id="evList_obs" class="ev-group"></div>
-          <div id="evList_text" class="ev-group"></div>
-
-          <div id="evGroup_audio" class="ev-group">
-            <div class="audio-clip-head">
-              <div style="width:180px;flex-shrink:0;">Recording</div>
-              <div style="flex:0 0 200px;">Recording start time</div>
-              <div style="flex:1;">Location</div>
-              <div style="flex:0 0 150px;">Source</div>
+            <div class="drop-card" id="drop_text"
+                 onclick="document.getElementById('file_text').click()"
+                 ondragover="handleDragOver(event,'drop_text')"
+                 ondragleave="handleDragLeave('drop_text')"
+                 ondrop="handleEvidenceDrop(event,'text')">
+              <div class="drop-label">Raw evidence</div>
+              <div class="drop-icon">📄</div>
+              <div class="drop-title">Text documents</div>
+              <div class="drop-hint"><code>.txt .md .eml .json</code> or folders. Statements, chats, logs → Text Agent</div>
+              <div class="drop-filename" id="name_text">—</div>
+              <button type="button" class="drop-folder-btn" title="Pick a folder of text evidence (subfolders included)"
+                      onclick="event.stopPropagation(); document.getElementById('dir_text').click()">📁 Add folder</button>
+              <input type="file" id="file_text" accept=".txt,.md,.eml,.json" multiple onchange="addEvidence('text', event.target.files); event.target.value='';"/>
+              <input type="file" id="dir_text" webkitdirectory multiple onchange="addEvidence('text', event.target.files); event.target.value='';"/>
             </div>
-            <div id="audioClipList"></div>
-            <div class="constraint-hint" style="padding-left:0;">Audio alone cannot tell when or where it was recorded. A clip's <code>*_Manifest.json</code> (dropped with it, or in its folder) fills these in; check them before running. Speakers are labelled per recording; ER links the same person across recordings by voice.</div>
-          </div>
 
-          <div id="evList_video" class="ev-group"></div>
-          <div id="videoToggleRow" class="config-row" style="display:none;">
-            <div class="config-item">
-              <label for="analyseVideo">Analyse video (unverified agent)</label>
-              <label class="toggle-switch">
-                <input type="checkbox" id="analyseVideo"/>
-                <span class="toggle-slider"></span>
-              </label>
+            <div class="drop-card" id="drop_audio"
+                 onclick="document.getElementById('file_audio').click()"
+                 ondragover="handleDragOver(event,'drop_audio')"
+                 ondragleave="handleDragLeave('drop_audio')"
+                 ondrop="handleEvidenceDrop(event,'audio')">
+              <div class="drop-label">Raw evidence</div>
+              <div class="drop-icon">🎙</div>
+              <div class="drop-title">Audio recordings</div>
+              <div class="drop-hint"><code>.wav .mp3 .m4a .flac .ogg</code> + manifests. Transcribed, speakers → Audio Agent</div>
+              <div class="drop-filename" id="name_audio">—</div>
+              <button type="button" class="drop-folder-btn" title="Pick a clip folder, or a parent folder holding several"
+                      onclick="event.stopPropagation(); document.getElementById('dir_audio').click()">📁 Add folder</button>
+              <input type="file" id="file_audio" accept=".wav,.mp3,.m4a,.flac,.ogg,.json,audio/*" multiple onchange="addAudio(pickedFiles(event.target.files)); event.target.value='';"/>
+              <input type="file" id="dir_audio" webkitdirectory multiple onchange="addAudio(pickedFiles(event.target.files)); event.target.value='';"/>
             </div>
-            <span class="constraint-hint" style="padding-left:0;margin:0;">Off: clips are stored with the case but not analysed. On: needs the video agent's Gemini key.</span>
-          </div>
-        </div>
-      </div>
 
-      <!-- Human Input Panel -->
-      <div class="human-input-zone">
-        <div class="human-input-header" onclick="toggleHumanInput()">
-          <div class="human-input-toggle" id="hiToggle">▸</div>
-          <span class="human-input-label">Run Settings</span>
-          <span class="human-input-sub">LLM and run options</span>
-        </div>
-        <div class="human-input-body" id="humanInputBody">
-          <div class="constraint-row" style="margin-top:10px;">
-            <div class="constraint-label">Notes</div>
-            <div style="flex:1;">
-              <input class="constraint-input" id="humanNotes" placeholder="Free-form investigator notes attached to this run…"/>
+            <div class="drop-card" id="drop_video"
+                 onclick="document.getElementById('file_video').click()"
+                 ondragover="handleDragOver(event,'drop_video')"
+                 ondragleave="handleDragLeave('drop_video')"
+                 ondrop="handleEvidenceDrop(event,'video')">
+              <div class="drop-label">Raw evidence</div>
+              <div class="drop-icon">🎞</div>
+              <div class="drop-title">Video clips</div>
+              <div class="drop-hint"><code>.mp4 .mov .webm .mkv</code> or folders. CCTV clips → Video Agent</div>
+              <div class="drop-filename" id="name_video">—</div>
+              <button type="button" class="drop-folder-btn" title="Pick a folder of video clips (subfolders included)"
+                      onclick="event.stopPropagation(); document.getElementById('dir_video').click()">📁 Add folder</button>
+              <input type="file" id="file_video" accept=".mp4,.mov,.webm,.mkv,video/*" multiple onchange="addEvidence('video', event.target.files); event.target.value='';"/>
+              <input type="file" id="dir_video" webkitdirectory multiple onchange="addEvidence('video', event.target.files); event.target.value='';"/>
             </div>
           </div>
 
-          <div class="config-row">
-            <div class="config-item">
-              <label for="llmToggle">LLM Enabled</label>
-              <label class="toggle-switch">
-                <input type="checkbox" id="llmToggle"/>
-                <span class="toggle-slider"></span>
-              </label>
+          <!-- Evidence details (shown once any evidence is added) -->
+          <div class="human-input-zone audio-zone" id="evidenceZone">
+            <div class="human-input-header">
+              <span class="human-input-label">Case evidence</span>
+              <span class="human-input-sub">Everything below is analysed together as one case</span>
             </div>
-            <div class="config-item">
-              <label for="noLlmToggle">Heuristic Only</label>
-              <label class="toggle-switch">
-                <input type="checkbox" id="noLlmToggle" checked/>
-                <span class="toggle-slider"></span>
-              </label>
+            <div class="human-input-body">
+              <div class="constraint-row">
+                <div class="constraint-label">Case ID</div>
+                <input class="constraint-input" id="caseIdInput" placeholder="CASE_001"/>
+              </div>
+              <div class="constraint-hint" id="caseIdHint">From a case folder, the case ID is the manifest's.</div>
+
+
+
+              <div id="evList_fir" class="ev-group"></div>
+              <div id="evList_text" class="ev-group"></div>
+              <div id="evList_audio" class="ev-group"></div>
+              <div id="evGroup_audio" class="ev-group">
+                <div class="audio-clip-head">
+                  <div style="width:190px;flex-shrink:0;">Recording</div>
+                  <div style="flex:0 0 210px;">Recording start time</div>
+                  <div style="flex:1;">Location</div>
+                  <div style="flex:0 0 160px;">Source</div>
+                  <div style="width:30px;"></div>
+                </div>
+                <div id="audioClipList"></div>
+                <div class="constraint-hint" style="padding-left:0;margin-bottom:0;">Audio alone cannot tell when or where it was recorded. A clip's <code>*_Manifest.json</code> (dropped with it, or in its folder) fills these in; check them before running. Speakers are labelled per recording; ER links the same person across recordings by voice.</div>
+              </div>
+              <div id="evList_video" class="ev-group"></div>
             </div>
-            <div class="config-item">
-              <label>Max Loops</label>
-              <select id="maxLoops" style="background:var(--graphite-3);border:1px solid var(--border);color:var(--bone);border-radius:4px;padding:3px 6px;font-size:11px;outline:none;">
-                <option value="1">1</option>
-                <option value="2">2</option>
-                <option value="3" selected>3</option>
-              </select>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-head"><span class="step">2</span><h2>Run</h2><p>LLM reasoning (Gemini, Groq) with a deterministic verifier; up to 3 Critique rounds, the Showrunner keeps the best.</p></div>
+          <div class="human-input-zone pipeline-zone" style="margin-top:0;">
+            <div class="human-input-header">
+              <span class="human-input-label">Pipeline</span>
+              <span class="stage-now" id="stageNow"><span class="dot"></span><span id="stageNowText">Idle</span></span>
             </div>
+            <div class="stepper" id="pipelineSteps"></div>
+          </div>
+
+          <div class="human-input-zone gt-run">
+            <div class="human-input-header" style="border-bottom:none;flex-wrap:wrap;">
+              <span class="human-input-label">Evaluation <span style="font-weight:400;color:var(--muted);">(optional)</span></span>
+              <span class="human-input-sub" style="margin-left:12px;text-align:left;flex:1;">Answer key, e.g. CASE_ATM_107_answer_key_with_scoring.json. Uploaded only after the run finishes (the agents never see it); the run is then scored. You can also add it later in the Evaluation tab.</span>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <input type="file" id="file_gt" accept=".json" style="display:none"
+                       onchange="setGroundTruth(event.target.files); event.target.value='';"/>
+                <span id="name_gt" style="font-size:12px;color:var(--muted);font-family:var(--mono);">Optional</span>
+                <button type="button" class="audio-clip-remove" id="clear_gt" title="Remove" style="display:none;"
+                        onclick="setGroundTruth([])">✕</button>
+                <button type="button" class="drop-folder-btn" style="margin:0;"
+                        onclick="document.getElementById('file_gt').click()">Choose answer key</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="run-section">
+            <button class="run-btn" id="runBtn" onclick="runPipeline()">
+              <span class="run-icon">▶</span>
+              <div class="spinner"></div>
+              Run Pipeline
+            </button>
+            <button class="clear-btn" onclick="clearAll()">Clear</button>
+            <div class="progress-bar-wrap" id="progressWrap">
+              <div class="progress-bar" id="progressBar"></div>
+            </div>
+            <span class="progress-label" id="progressLabel"></span>
+          </div>
+
+          <div class="empty-state" id="emptyState">
+            <div class="empty-icon">🔍</div>
+            <div class="empty-title">No reconstruction yet</div>
+            <div class="empty-sub">Add a case folder on the Cases card (or FIR, text, audio and video files on their cards), then run the pipeline. Results appear here.</div>
           </div>
         </div>
       </div>
 
-      <!-- Evidence tape divider -->
-      <div class="evidence-tape">
-        <div class="evidence-tape-label">Pipeline Execution Boundary</div>
-      </div>
+      <!-- ── Results (inside the scroll container) ── -->
+      <div class="output-section" id="outputSection">
+        <div class="section-head" style="margin:0;"><span class="step">3</span><h2>Results</h2><p>Everything the run produced, in one place.</p></div>
 
-      <!-- Run controls -->
-      <div class="run-section">
-        <button class="run-btn" id="runBtn" onclick="runPipeline()">
-          <span class="run-icon">▶</span>
-          <div class="spinner"></div>
-          Run Pipeline
-        </button>
-        <button class="clear-btn" onclick="clearAll()">Clear</button>
-        <div class="progress-bar-wrap" id="progressWrap">
-          <div class="progress-bar" id="progressBar"></div>
-        </div>
-        <span class="progress-label" id="progressLabel"></span>
-      </div>
+        <div class="res-header" id="resHeader"></div>
 
-      <!-- Empty state when no output yet -->
-      <div class="empty-state" id="emptyState">
-        <div class="empty-icon">🔍</div>
-        <div class="empty-title">No reconstruction yet</div>
-        <div class="empty-sub">Add an obs_only file and/or raw evidence (text documents, audio recordings, video clips) above, configure any investigator overrides, then run the pipeline.</div>
-      </div>
-    </div>
-
-    <!-- ── Output section ── -->
-    <div class="output-section" id="outputSection">
-
-      <!-- Summary cards -->
-      <div class="summary-grid" id="summaryGrid"></div>
-
-      <!-- Tab bar -->
-      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-        <div class="output-tabs">
-          <button class="output-tab active" onclick="switchTab('timeline',this)">Timeline</button>
-          <button class="output-tab" onclick="switchTab('critique',this)">Critique</button>
-          <button class="output-tab" onclick="switchTab('explainability',this)">Explainability</button>
-          <button class="output-tab" onclick="switchTab('showrunner',this)">Showrunner</button>
-          <button class="output-tab" onclick="switchTab('iterlog',this)">Iter Log</button>
-          <button class="output-tab" onclick="switchTab('outputs',this)">Outputs</button>
-          <button class="output-tab" onclick="switchTab('evaluation',this)">Evaluation</button>
-        </div>
-        <div id="outputCaseBadge" style="margin-left:auto;"></div>
-      </div>
-
-      <!-- Timeline tab -->
-      <div class="tab-panel active" id="tab-timeline">
-        <div class="timeline-wrap">
-          <div class="panel-header">
-            <span class="panel-title">Event Timeline</span>
-            <span class="panel-count" id="tlCount"></span>
+        <div class="tabs-bar">
+          <div class="output-tabs" role="tablist">
+            <button class="output-tab active" data-tab="overview" onclick="switchTab('overview',this)">Overview</button>
+            <button class="output-tab" data-tab="reconstruction" onclick="switchTab('reconstruction',this)">Reconstruction</button>
+            <button class="output-tab" data-tab="evidence" onclick="switchTab('evidence',this)">Evidence &amp; observations</button>
+            <button class="output-tab" data-tab="timeline" onclick="switchTab('timeline',this)">Timeline</button>
+            <button class="output-tab" data-tab="people" onclick="switchTab('people',this)">People &amp; roles</button>
+            <button class="output-tab" data-tab="review" onclick="switchTab('review',this)">Review loop</button>
+            <button class="output-tab" data-tab="report" onclick="switchTab('report',this)">Explainability report</button>
+            <button class="output-tab" data-tab="evaluation" onclick="switchTab('evaluation',this)">Evaluation</button>
           </div>
-          <div class="output-body" id="timelineBody"></div>
         </div>
-      </div>
 
-      <!-- Critique tab -->
-      <div class="tab-panel" id="tab-critique">
-        <div class="critique-wrap">
-          <div class="critique-card">
+        <div class="tab-panel active" id="tab-overview">
+          <p class="tab-intro">The verdict, the key numbers, what is still open, and where to find each output.</p>
+          <div id="overviewBody"></div>
+        </div>
+
+        <div class="tab-panel" id="tab-reconstruction">
+          <p class="tab-intro">The narrative reconstruction: step through the final timeline scene by scene, with the real clips, recordings and documents for each observation. <a class="inline-link" id="reconOpen" target="_blank" rel="noopener">Open in a new tab ↗</a></p>
+          <div class="frame-wrap" id="reconWrap"><iframe id="reconFrame" title="Interactive reconstruction" loading="lazy"></iframe></div>
+        </div>
+
+        <div class="tab-panel" id="tab-evidence">
+          <p class="tab-intro">Every observation the field agents took from the evidence, with its source file, its time as corrected, and the evidence itself. Click a row to see it.</p>
+          <div class="ev-browser">
+            <div class="panel ev-list-panel">
+              <div class="ev-tools">
+                <input class="constraint-input" id="obsSearch" placeholder="Search observations, files, people…" oninput="renderObsList()"/>
+                <div class="seg" id="obsFilter">
+                  <button class="on" data-f="all" onclick="setObsFilter('all',this)">All</button>
+                  <button data-f="video" onclick="setObsFilter('video',this)">Video</button>
+                  <button data-f="audio" onclick="setObsFilter('audio',this)">Audio</button>
+                  <button data-f="text" onclick="setObsFilter('text',this)">Text</button>
+                  <button data-f="fir" onclick="setObsFilter('fir',this)">FIR</button>
+                </div>
+              </div>
+              <div class="panel-count" id="obsCount" style="padding:0 14px 8px;"></div>
+              <div class="ev-list" id="obsList"></div>
+            </div>
+            <div class="panel ev-detail" id="obsDetail"></div>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="tab-timeline">
+          <p class="tab-intro">The events the Timeline agent built from the observations, in order, with how each is known and how many independent sources support it.</p>
+          <div class="timeline-wrap">
             <div class="panel-header">
-              <span class="panel-title">Structural Issues</span>
-              <span class="panel-count" id="issueCount"></span>
+              <input class="constraint-input" id="tlSearch" placeholder="Search events…" style="max-width:320px;" oninput="renderTimeline(currentResult)"/>
+              <span class="panel-count" id="tlCount"></span>
             </div>
-            <div class="output-body" id="issueBody"></div>
-          </div>
-          <div class="critique-card">
-            <div class="panel-header">
-              <span class="panel-title">Quality Score</span>
-            </div>
-            <div class="score-section" id="scoreSection"></div>
+            <div class="output-body" id="timelineBody"></div>
           </div>
         </div>
-      </div>
 
-      <!-- Explainability tab -->
-      <div class="tab-panel" id="tab-explainability">
-        <div class="explain-grid" id="explainGrid"></div>
-      </div>
-
-      <!-- Showrunner tab -->
-      <div class="tab-panel" id="tab-showrunner">
-        <div id="showrunnerBody"></div>
-      </div>
-
-      <!-- Iter log tab -->
-      <div class="tab-panel" id="tab-iterlog">
-        <div class="timeline-wrap">
-          <div class="panel-header">
-            <span class="panel-title">Iteration Audit Log</span>
+        <div class="tab-panel" id="tab-people">
+          <p class="tab-intro">Who is who (Entity Resolution) and the part each person played (Roles). Accounts and devices are listed too; their owner carries the role.</p>
+          <div class="panel" style="padding:12px 14px;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <input class="constraint-input" id="pplSearch" placeholder="Search names…" style="max-width:280px;" oninput="renderPeople(currentResult)"/>
+            <div class="seg" id="roleFilter"></div>
           </div>
-          <div id="iterLogBody"></div>
+          <div class="people-grid" id="peopleBody"></div>
         </div>
-      </div>
 
-      <!-- Evaluation tab (scores against the ground truth, when one was given) -->
-      <div class="tab-panel" id="tab-evaluation">
-        <div class="explain-grid" id="evaluationBody"></div>
-      </div>
+        <div class="tab-panel" id="tab-review">
+          <p class="tab-intro">How the system checked itself: each Critique round, what the Showrunner decided, the final findings, and the questions left for a human.</p>
+          <div id="reviewBody"></div>
+        </div>
 
-      <!-- Outputs tab (post-pipeline video + report) -->
-      <div class="tab-panel" id="tab-outputs">
-        <div class="explain-grid" id="postOutputsGrid"></div>
+        <div class="tab-panel" id="tab-report">
+          <p class="tab-intro">The explainability report: every person, event and FIR claim with the reasons and evidence behind it, every review round, and the full reasoning trail of every agent.</p>
+          <div class="link-row" id="reportLinks" style="margin:0 0 12px;"></div>
+          <div class="frame-wrap" id="reportWrap"><iframe id="reportFrame" title="Explainability report" loading="lazy"></iframe></div>
+        </div>
+
+        <div class="tab-panel" id="tab-evaluation">
+          <p class="tab-intro">Score this run against the case's answer key. The key is kept out of the pipeline: it is uploaded only after the run, and only the scorer reads it.</p>
+          <div class="panel gt-panel">
+            <div>
+              <div class="explain-title" style="margin-bottom:4px;">Answer key (ground truth)</div>
+              <div class="note" style="margin:0;" id="gtStatus">No answer key chosen.</div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <button type="button" class="drop-folder-btn" style="margin:0;" onclick="document.getElementById('file_gt').click()">Choose answer key…</button>
+              <button type="button" class="run-btn" id="evalBtn" onclick="evaluateCurrent()" style="padding:8px 16px;font-size:12.5px;">Score this run</button>
+            </div>
+          </div>
+          <div class="explain-grid" id="evaluationBody" style="margin-top:14px;"></div>
+        </div>
       </div>
 
     </div>
@@ -1081,8 +725,7 @@ input[type=file]{display:none;}
 </div>
 </div>
 
-<!-- Toast -->
-<div class="toast" id="toast">
+<div class="toast" id="toast" role="status" aria-live="polite">
   <div class="toast-label" id="toastLabel"></div>
   <div id="toastMsg"></div>
 </div>
@@ -1093,9 +736,8 @@ let currentResult = null;
 let cases = [];
 // Evidence for the case being built. audio entries carry the start time and
 // location the Audio Agent needs; the rest are plain File objects.
-const evidence = { fir: [], obs: [], text: [], audio: [], video: [] };
+const evidence = { fir: [], text: [], audio: [], video: [] };
 const EV_RULES = {
-  obs:   { re: /\.json$/i,                  exts: '.json',                     label: 'Observations (obs_only)', noun: 'obs file' },
   text:  { re: /\.(txt|md|eml|json)$/i,      exts: '.txt .md .eml .json',       label: 'Text documents',          noun: 'document' },
   audio: { re: /\.(wav|mp3|m4a|flac|ogg)$/i, exts: '.wav .mp3 .m4a .flac .ogg', label: 'Audio recordings',        noun: 'recording' },
   video: { re: /\.(mp4|mov|webm|mkv)$/i,     exts: '.mp4 .mov .webm .mkv',      label: 'Video clips',             noun: 'clip' },
@@ -1129,18 +771,19 @@ function handleEvidenceDrop(e, kind) {
   // entries must be taken now - dataTransfer is emptied once this handler returns
   const entries = Array.from(e.dataTransfer.items || [])
     .map(it => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
-  if (kind === 'manifest') {
+  if (kind === 'case') {
     if (entries.length) droppedFiles(entries).then(setCaseFolder);
     else setCaseFolder(pickedFiles(e.dataTransfer.files));
     return;
   }
+  if (caseManifest) { caseLoadedToast(); return; }
   if (kind === 'audio') {
     if (entries.length) droppedFiles(entries).then(addAudio);
     else addAudio(pickedFiles(e.dataTransfer.files));
     return;
   }
   // text / video: folders are walked, then only matching files are kept
-  if (kind !== 'obs' && entries.some(en => en.isDirectory)) {
+  if (entries.some(en => en.isDirectory)) {
     droppedFiles(entries).then(items => addEvidence(kind, items.map(it => it.file)));
     return;
   }
@@ -1184,6 +827,7 @@ function manifestTime(value) {
 let pendingManifestEntries = [];
 
 async function addAudio(items) {
+  if (caseManifest) { caseLoadedToast(); return; }
   const audioRe = EV_RULES.audio.re;
   const audioItems = items.filter(it => audioRe.test(it.file.name));
   const jsonItems = items.filter(it => /\.json$/i.test(it.file.name));
@@ -1249,10 +893,11 @@ async function addAudio(items) {
   }
 }
 
-// ── Case folder: one case_manifest.json and the files it lists ─────────────
-// Only the manifest and the files it lists are kept (anything else in the folder - an answer key, notes - is
-// never uploaded). Paths stay as the manifest gives them, relative to the manifest's own folder.
-let caseManifest = null;     // {caseId, manifest: File, files: [{rel, file, modality}], hasVideo}
+// ── Cases card: a whole case folder (one case_manifest.json and the files it lists) ──
+// Each listed file is shown on its own card (FIR, text, audio, video) by the manifest's modality, and goes to that
+// agent. Only the manifest and the files it lists are uploaded (anything else in the folder - an answer key, notes -
+// never is), with their folder layout, and the run uses the manifest's times, clocks and places.
+let caseManifest = null;     // {caseId, manifest: File, files: [{rel, file, modality, start, place}]}
 const MANIFEST_NAME = 'case_manifest.json';
 
 async function setCaseFolder(items) {
@@ -1275,7 +920,7 @@ async function setCaseFolder(items) {
   for (const e of data.evidence) {
     const rel = String(e.path || '').replace(/\\/g, '/').replace(/^\.\//, '');
     const f = byPath.get(base ? `${base}/${rel}` : rel);
-    if (f) files.push({ rel, file: f, modality: e.modality });
+    if (f) files.push({ rel, file: f, modality: e.modality, start: e.start_time || '', place: e.capture_location || '' });
     else missing.push(rel || '(no path)');
   }
   if (missing.length) {
@@ -1283,16 +928,32 @@ async function setCaseFolder(items) {
               (missing.length > 3 ? ` (+${missing.length - 3} more)` : ''), true);
     return;
   }
-  caseManifest = { caseId: data.case_id, manifest: found[0].file, files,
-                   hasVideo: files.some(f => f.modality === 'video') };
+  const unknown = files.filter(f => !EV_RULES[f.modality]);
+  if (unknown.length) {
+    showToast('Case Folder', `Unknown modality for ${unknown[0].rel} (${unknown[0].modality || 'none'}): fir, text, audio or video.`, true);
+    return;
+  }
+  const replaced = evidenceCount();
+  for (const k of Object.keys(evidence)) evidence[k] = [];   // the case is run from its manifest only
+  pendingManifestEntries = [];
+  caseManifest = { caseId: data.case_id, manifest: found[0].file, files };
   const idInput = document.getElementById('caseIdInput');
   idInput.value = data.case_id;
   idInput.readOnly = true;                 // the case ID is the manifest's
   renderEvidencePanel();
   const kinds = {};
   files.forEach(f => { kinds[f.modality] = (kinds[f.modality] || 0) + 1; });
-  showToast('Case Folder Added', `${data.case_id}: ${files.length} file(s) - ` +
-            Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(', ') + '.');
+  showToast('Case Folder Added', `${data.case_id}: ` +
+            Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(', ') + ' - each on its card.' +
+            (replaced ? ' The files added by hand were removed.' : ''));
+}
+
+function caseLoadedToast() {
+  showToast('Case Loaded', `${caseManifest.caseId} runs from its folder's manifest. Remove the case on the Cases card to add files by hand.`, true);
+}
+
+function caseFiles(kind) {
+  return caseManifest ? caseManifest.files.filter(f => f.modality === kind) : [];
 }
 
 function clearCaseFolder() {
@@ -1315,6 +976,7 @@ function defaultCaseId() {
 function evName(kind, item) { return kind === 'audio' ? item.file.name : item.name; }
 
 async function addEvidence(kind, fileList) {
+  if (caseManifest) { caseLoadedToast(); return; }
   const rule = EV_RULES[kind];
   // audio manifests are not text evidence - skip them when a whole case folder is picked
   let picked = Array.from(fileList || []).filter(f => rule.re.test(f.name) &&
@@ -1341,17 +1003,6 @@ async function addEvidence(kind, fileList) {
   let added = 0;
   for (const f of picked) {
     if (evidence[kind].some(x => evName(kind, x) === f.name)) continue;
-    if (kind === 'obs') {
-      // check it really is an obs_only file, and adopt its case ID
-      try {
-        const data = JSON.parse(await f.text());
-        if (!Array.isArray(data.observations)) throw new Error('no observations');
-        if (data.case_id && !idInput.value.trim()) idInput.value = data.case_id;
-      } catch {
-        showToast('Not an obs_only file', `${f.name} has no "observations" list.`, true);
-        continue;
-      }
-    }
     evidence[kind].push(kind === 'audio' ? { file: f, start: '', location: '' } : f);
     added++;
   }
@@ -1359,7 +1010,7 @@ async function addEvidence(kind, fileList) {
   if (!idInput.value.trim()) idInput.value = defaultCaseId();
   renderEvidencePanel();
   const extra = kind === 'audio' ? ' — set start time and location.' :
-                kind === 'video' ? ' — stored; analysed only if video analysis is on.' :
+                kind === 'video' ? ' — analysed by the Video Agent.' :
                 kind === 'fir' ? ' — the case is anchored on it.' : '.';
   showToast('Evidence Added', `${added} ${rule.noun}(s) added${extra}`);
 }
@@ -1385,40 +1036,36 @@ function fileRow(name, onRemove) {
 function renderEvidencePanel() {
   const total = evidenceCount();
   document.getElementById('evidenceZone').classList.toggle('visible', total > 0 || !!caseManifest);
-  document.getElementById('drop_manifest').classList.toggle('has-file', !!caseManifest);
-  document.getElementById('name_manifest').textContent = caseManifest ? `${caseManifest.caseId} · ${caseManifest.files.length} file(s)` : '—';
-  const mbox = document.getElementById('evList_manifest');
-  mbox.textContent = '';
-  if (caseManifest) {
-    const t = document.createElement('div');
-    t.className = 'ev-group-title';
-    t.textContent = `Case folder - ${MANIFEST_NAME} (${caseManifest.caseId}); the run uses only these files`;
-    mbox.appendChild(t);
-    mbox.appendChild(fileRow(MANIFEST_NAME, clearCaseFolder));
-    caseManifest.files.forEach(f => {
-      const row = fileRow(`${f.rel}  ·  ${f.modality || '?'}`, clearCaseFolder);
-      row.querySelector('button').style.visibility = 'hidden';     // the folder is removed as a whole
-      mbox.appendChild(row);
-    });
-  }
+  document.getElementById('drop_case').classList.toggle('has-file', !!caseManifest);
+  document.getElementById('name_case').textContent = caseManifest ? `${caseManifest.caseId} · ${caseManifest.files.length} file(s)` : '—';
+  document.getElementById('clear_case').style.display = caseManifest ? '' : 'none';
   for (const kind of Object.keys(EV_RULES)) {
-    const n = evidence[kind].length;
+    const n = evidence[kind].length + caseFiles(kind).length;
     document.getElementById('drop_' + kind).classList.toggle('has-file', n > 0);
     document.getElementById('name_' + kind).textContent = n ? `${n} ${EV_RULES[kind].noun}${n > 1 ? 's' : ''}` : '—';
   }
-  // plain file lists: obs, text, video
-  for (const kind of ['fir', 'obs', 'text', 'video']) {
+  // plain file lists: fir, text, video; and every file of a case folder, under its own kind
+  for (const kind of ['fir', 'text', 'audio', 'video']) {
     const box = document.getElementById('evList_' + kind);
     box.textContent = '';
-    if (!evidence[kind].length) continue;
+    const fromCase = caseFiles(kind);
+    const own = kind === 'audio' ? [] : evidence[kind];       // audio added by hand has its own rows below
+    if (!fromCase.length && !own.length) continue;
     const t = document.createElement('div');
-    t.className = 'ev-group-title'; t.textContent = EV_RULES[kind].label;
+    t.className = 'ev-group-title';
+    t.textContent = EV_RULES[kind].label + (fromCase.length ? ` - from ${caseManifest.caseId}` : '');
     box.appendChild(t);
-    evidence[kind].forEach((f, i) => box.appendChild(fileRow(f.name, () => removeEvidence(kind, i))));
+    fromCase.forEach(f => {
+      const when = (kind === 'audio' || kind === 'video') && f.start ? `  ·  starts ${f.start}` : '';
+      const where = (kind === 'audio' || kind === 'video') && f.place ? `  ·  ${f.place}` : '';
+      const row = fileRow(f.rel + when + where, clearCaseFolder);
+      row.querySelector('button').style.visibility = 'hidden';   // the case is removed as a whole
+      box.appendChild(row);
+    });
+    own.forEach((f, i) => box.appendChild(fileRow(f.name, () => removeEvidence(kind, i))));
   }
-  document.getElementById('videoToggleRow').style.display =
-    (evidence.video.length || (caseManifest && caseManifest.hasVideo)) ? '' : 'none';
   // audio rows need a start time and a location each
+  if (!prog || prog.ok || prog.failed) { prog = null; renderStepper(); }
   document.getElementById('evGroup_audio').style.display = evidence.audio.length ? '' : 'none';
   const list = document.getElementById('audioClipList');
   list.textContent = '';
@@ -1461,9 +1108,6 @@ function validateEvidence() {
   }
   const incomplete = evidence.audio.find(c => !c.start || !c.location.trim());
   if (incomplete) return `Set the start time and location for ${incomplete.file.name}.`;
-  const analysable = evidence.fir.length || evidence.obs.length || evidence.text.length || evidence.audio.length ||
-                     (evidence.video.length && document.getElementById('analyseVideo').checked);
-  if (!analysable) return 'Video alone is only analysed when "Analyse video" is on: add other evidence, or enable it.';
   return '';
 }
 
@@ -1486,7 +1130,6 @@ async function uploadEvidence(caseId) {
   for (const kind of Object.keys(EV_RULES)) {
     for (const item of evidence[kind]) jobs.push([kind, kind === 'audio' ? item.file : item]);
   }
-  if (groundTruthFile) jobs.push(['ground_truth', groundTruthFile]);
   for (let i = 0; i < jobs.length; i++) {
     const [kind, f] = jobs[i];
     setProgress(100, `Uploading evidence ${i + 1} of ${jobs.length}: ${f.name}`);
@@ -1502,21 +1145,7 @@ async function uploadEvidence(caseId) {
   }
 }
 
-// ── Human input toggle ─────────────────────────────────────────────────────
-function toggleHumanInput() {
-  const body = document.getElementById('humanInputBody');
-  const toggle = document.getElementById('hiToggle');
-  body.classList.toggle('open');
-  toggle.textContent = body.classList.contains('open') ? '▾' : '▸';
-}
-
 // ── Tab switching ──────────────────────────────────────────────────────────
-function switchTab(name, btn) {
-  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-  document.querySelectorAll('.output-tab').forEach(b => b.classList.remove('active'));
-  document.getElementById('tab-' + name).classList.add('active');
-  btn.classList.add('active');
-}
 
 // ── Status helpers ─────────────────────────────────────────────────────────
 function setStatus(state, label) {
@@ -1536,9 +1165,10 @@ function showToast(label, msg, isErr) {
   const t = document.getElementById('toast');
   document.getElementById('toastLabel').textContent = label;
   document.getElementById('toastMsg').textContent = msg;
-  t.style.borderColor = isErr ? 'rgba(75,30,35,0.6)' : 'var(--border-strong)';
+  t.classList.toggle('err', !!isErr);
   t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 3500);
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => t.classList.remove('show'), isErr ? 6000 : 3500);
 }
 
 // ── Run pipeline (real backend — pipeline/api.py) ───────────────────────────
@@ -1561,7 +1191,7 @@ function parseConstraintPairs(raw) {
 async function runPipeline() {
   const total = evidenceCount();
   if (!total && !caseManifest) {
-    showToast('Missing Input', 'Add a case folder (manifest), an obs_only file, text documents, audio recordings or video clips to run.', true);
+    showToast('Missing Input', 'Add a case folder on the Cases card, or FIR, text, audio or video files on their cards.', true);
     return;
   }
   const evErr = validateEvidence();
@@ -1574,17 +1204,14 @@ async function runPipeline() {
   setStatus('running', 'Running…');
   document.getElementById('progressBar').classList.add('indeterminate');
 
-  const noLlm = document.getElementById('noLlmToggle').checked || !document.getElementById('llmToggle').checked;
   const caseId = document.getElementById('caseIdInput').value.trim();
-  const analyseVideo = document.getElementById('analyseVideo').checked;
 
   try {
     await uploadEvidence(caseId);
-    const has = m => caseManifest && caseManifest.files.some(f => f.modality === m);
-    const agents = [(evidence.fir.length || has('fir')) && 'FIR Agent', (evidence.text.length || has('text')) && 'Text Agent',
-                    (evidence.audio.length || has('audio')) && 'Audio Agent',
-                    (evidence.video.length || has('video')) && analyseVideo && 'Video Agent'
-                   ].filter(Boolean);
+    await startProgress(caseId);
+    const has = m => evidence[m].length || caseFiles(m).length;
+    const agents = [has('fir') && 'FIR Agent', has('text') && 'Text Agent', has('audio') && 'Audio Agent',
+                    has('video') && 'Video Agent'].filter(Boolean);
     setProgress(100, (agents.length ? `${agents.join(' + ')} extracting evidence, then ` : 'Running ')
                      + 'ER → Timeline → Critique → Showrunner (audio can take a few minutes)…');
 
@@ -1593,16 +1220,14 @@ async function runPipeline() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         case_id: caseId,
-        obs_files: evidence.obs.map(f => f.name),
         text_files: evidence.text.map(f => f.name),
         audio: evidence.audio.map(c => ({ filename: c.file.name, start_time: c.start, location: c.location.trim(),
                                           source: c.source.trim() || null })),
         video_files: evidence.video.map(f => f.name),
-        analyse_video: analyseVideo,
+        analyse_video: true,              // the video agent always runs on the case's clips
         fir_file: evidence.fir.length ? evidence.fir[evidence.fir.length - 1].name : null,
-        ground_truth_file: groundTruthFile ? groundTruthFile.name : null,
         manifest: !!caseManifest,
-        no_llm: noLlm,
+        no_llm: false,                    // always the full pipeline: LLM reasoning + deterministic checks
       }),
     });
     const data = await resp.json();
@@ -1611,7 +1236,15 @@ async function runPipeline() {
     }
 
     currentResult = data;
+    currentResult.evaluation = null;
+    currentResult.evaluation_error = null;
+    if (groundTruthFile) {
+      // only now, with the run finished, does the ground truth leave the browser
+      setProgress(100, 'Evaluating the run against the ground truth (local, no API calls)…');
+      await evaluateRun(caseId);
+    }
     document.getElementById('topbarTitle').textContent = data.case_id;
+    finishProgress(true);
     renderOutput(currentResult);
     saveToHistory(currentResult);
     renderSidebar();
@@ -1620,6 +1253,7 @@ async function runPipeline() {
     showToast(warn ? 'Pipeline Complete — note' : 'Pipeline Complete',
               currentResult.case_id + ' — ' + currentResult.verdict + (warn ? ' · ' + warn : ''), false);
   } catch (err) {
+    finishProgress(false);
     setStatus('ready', 'Error');
     showToast('Pipeline Failed', String(err.message || err).slice(0, 300), true);
   } finally {
@@ -1630,224 +1264,12 @@ async function runPipeline() {
 }
 
 // ── Render output ──────────────────────────────────────────────────────────
-function renderOutput(r) {
-  document.getElementById('outputSection').classList.add('visible');
-  document.getElementById('emptyState').style.display = 'none';
-  renderSummary(r);
-  renderTimeline(r);
-  renderCritique(r);
-  renderExplainability(r);
-  renderShowrunner(r);
-  renderIterLog(r);
-  renderPostOutputs(r);
-  renderEvaluation(r);
-  renderOutputCaseBadge(r);
-}
 
-function renderSummary(r) {
-  const verdictClass = r.verdict==='ACCEPT'?'val-accept':((r.action==='human_review'||r.action==='finish')?'val-human':'val-revise');
-  const actionLabel  = {finish:'Finished',no_action:'Accepted',re_run_er:'Re-run ER',re_run_timeline:'Re-run TL',re_run_roles:'Re-run Roles',human_review:'Open questions'}[r.action]||r.action;
-  document.getElementById('summaryGrid').innerHTML = `
-    <div class="summary-card">
-      <div class="summary-card-label">Events</div>
-      <div class="summary-card-value val-bone">${r.timeline_events.length}</div>
-      <div class="summary-card-sub">${r.causal_links.length} causal links</div>
-    </div>
-    <div class="summary-card">
-      <div class="summary-card-label">Critique Score</div>
-      <div class="summary-card-value ${verdictClass}">${(r.score*100).toFixed(0)}<span style="font-size:14px">%</span></div>
-      <div class="summary-card-sub">${r.issues.length} issue(s) detected</div>
-    </div>
-    <div class="summary-card">
-      <div class="summary-card-label">Decision</div>
-      <div class="summary-card-value ${verdictClass}" style="font-size:18px;padding-top:4px;">${actionLabel}</div>
-      <div class="summary-card-sub">${r.loops} loop(s) · ${r.llm_used?'LLM enabled':'Heuristic only'}</div>
-    </div>
-    <div class="summary-card">
-      <div class="summary-card-label">Entities Found</div>
-      <div class="summary-card-value val-bone">${r.er_entities.length}</div>
-      <div class="summary-card-sub">${r.er_entities.filter(e=>e.role==='suspect').length} suspect · ${r.er_entities.filter(e=>e.role==='witness').length} witness</div>
-    </div>`;
-}
 
-function renderTimeline(r) {
-  document.getElementById('tlCount').textContent = r.timeline_events.length + ' events · ' + r.causal_links.length + ' causal links';
-  document.getElementById('timelineBody').innerHTML = r.timeline_events.map(ev => {
-    const ts = (ev.timestamp||'').replace('T',' ').substring(11,19)||'—';
-    const conf = ev.confidence || 0;
-    const confColor = conf>=0.85?'var(--olive)':conf>=0.70?'var(--tobacco)':'var(--merlot)';
-    const tags = (ev.action_tags||[]).map(t=>`<span class="action-tag ${ev.role}">${t}</span>`).join(' ');
-    const conflict = ev.conflict_flag ? '<div class="conflict-flag" title="Conflict flagged"></div>' : '';
-    return `
-    <div class="event-row">
-      <div class="event-time">${ts}</div>
-      <div class="event-entity">
-        <div class="entity-alias">${ev.primary_alias||ev.entity_id}</div>
-        <div class="entity-role">${ev.role}</div>
-      </div>
-      <div class="event-action">
-        ${conflict}${tags}
-        <div class="event-content">${(ev.content||'').substring(0,60)}${(ev.content||'').length>60?'…':''}</div>
-      </div>
-      <div class="event-conf">
-        <div style="text-align:right;">
-          <div class="conf-label">${(conf*100).toFixed(0)}%</div>
-          <div class="conf-bar" style="margin-top:3px;">
-            <div class="conf-fill" style="width:${conf*100}%;background:${confColor};"></div>
-          </div>
-        </div>
-      </div>
-    </div>`;
-  }).join('');
-}
 
-function renderCritique(r) {
-  document.getElementById('issueCount').textContent = r.issues.length + ' issue(s)';
-  document.getElementById('issueBody').innerHTML = r.issues.length ? r.issues.map(issue => {
-    const sevClass = {blocking:'sev-blocking',warning:'sev-warning',info:'sev-info'}[issue.severity]||'sev-info';
-    return `
-    <div class="issue-row">
-      <span class="severity-pill ${sevClass}">${issue.severity}</span>
-      <div>
-        <div class="issue-check">${issue.check.replace(/_/g,' ')}</div>
-        <div class="issue-detail">${issue.detail}</div>
-        ${issue.showrunner_action?`<div style="margin-top:4px;font-size:9px;color:var(--tobacco);font-weight:600;letter-spacing:0.08em;text-transform:uppercase;">→ ${issue.showrunner_action}</div>`:''}
-      </div>
-    </div>`;
-  }).join('') : '<div style="padding:20px;text-align:center;color:var(--text-dim);font-size:12px;">No issues detected — timeline accepted.</div>';
 
-  // Score ring
-  const score = r.score;
-  const pct = score * 100;
-  const circum = 2 * Math.PI * 40;
-  const offset = circum * (1 - score);
-  const col = score>=0.85?'var(--olive)':score>=0.6?'var(--tobacco)':'#C97B82';
-  const verdictLabel = r.verdict==='ACCEPT'?'ACCEPTED':'REVISION';
-  const verdClass = r.verdict==='ACCEPT'?'val-accept':'val-revise';
-  document.getElementById('scoreSection').innerHTML = `
-    <div class="score-ring">
-      <svg width="100" height="100" viewBox="0 0 100 100">
-        <circle class="score-ring-bg" cx="50" cy="50" r="40"/>
-        <circle class="score-ring-fill" cx="50" cy="50" r="40"
-          stroke="${col}"
-          stroke-dasharray="${circum}"
-          stroke-dashoffset="${offset}"/>
-      </svg>
-      <div class="score-number">
-        <div class="score-big">${pct.toFixed(0)}</div>
-        <div class="score-unit">/ 100</div>
-      </div>
-    </div>
-    <div class="score-verdict ${verdClass}">${verdictLabel}</div>
-    <div class="score-loops">${r.loops} pipeline loop(s)</div>
-    <div style="margin-top:12px;font-size:10px;color:var(--text-dim);text-align:center;line-height:1.7;max-width:200px;">
-      Score = 1.0 − 0.30×blocking − 0.10×warning − 0.02×info
-    </div>`;
-}
 
-function renderExplainability(r) {
-  // Causal chain
-  const chainColors = {'APPROACH':'var(--olive)','ENTER':'var(--olive)','TAMPER':'var(--merlot)','WITHDRAW':'var(--merlot)','EXIT':'var(--midnight)','FLEE':'#4A4070','OBSERVE':'var(--midnight)','REPORT':'var(--midnight)','ACTION':'var(--graphite-3)'};
-  const allTags = [...new Set(r.timeline_events.flatMap(e=>e.action_tags||[]))];
-  const chainHtml = allTags.map((t,i) => {
-    const col = chainColors[t]||'var(--graphite-3)';
-    return `<span class="chain-node" style="background:${col}33;color:${col};border:1px solid ${col}66;">${t}</span>${i<allTags.length-1?'<span class="chain-arrow">→</span>':''}`;
-  }).join('');
 
-  // Entity clusters
-  const entityHtml = r.er_entities.map(e => {
-    const chipColor = e.role==='suspect'?'merlot':'midnight';
-    return `
-    <div style="margin-bottom:12px;">
-      <div class="entity-label">${e.entity_id} <span style="font-size:9px;color:var(--text-dim);font-weight:400;">(${e.role})</span></div>
-      <div class="entity-cluster">
-        ${(e.aliases||[e.primary_alias]).map(a=>`<span class="alias-chip">${a}</span>`).join('')}
-      </div>
-      <div class="entity-conf-bar">
-        <div class="entity-conf-fill" style="width:${(e.confidence_score*100).toFixed(0)}%;background:${e.role==='suspect'?'var(--merlot)':'var(--midnight)'};"></div>
-      </div>
-      <div style="font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--text-dim);">conf ${(e.confidence_score*100).toFixed(0)}%</div>
-    </div>`;
-  }).join('');
-
-  // Causal links detail
-  const causalHtml = r.causal_links.slice(0,8).map(c=>`
-    <div class="causal-row">
-      <span class="causal-src">${c.source.replace('EVT_','').substring(0,14)}</span>
-      <span style="color:var(--text-dim);font-size:12px;">→</span>
-      <span class="causal-tgt">${c.target.replace('EVT_','').substring(0,14)}</span>
-      <span class="causal-type">${c.label.startsWith('local LLM:')?'LLM':'RULE'}</span>
-      <span class="causal-conf">${(c.confidence*100).toFixed(0)}%</span>
-    </div>`).join('');
-
-  document.getElementById('explainGrid').innerHTML = `
-    <div class="explain-card">
-      <div class="explain-title">Causal Action Chain</div>
-      <div class="chain-row" style="margin-bottom:16px;">${chainHtml||'<span style="color:var(--text-dim);font-size:11px;">No action chain detected</span>'}</div>
-      <div style="font-size:9px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:var(--text-dim);margin-bottom:8px;">Causal Links (${r.causal_links.length})</div>
-      ${causalHtml||'<div style="font-size:11px;color:var(--text-dim);">No causal links established.</div>'}
-    </div>
-    <div class="explain-card">
-      <div class="explain-title">Entity Resolution</div>
-      ${entityHtml||'<div style="font-size:11px;color:var(--text-dim);">No entities resolved.</div>'}
-    </div>`;
-}
-
-function renderShowrunner(r) {
-  const actionColor = {no_action:'val-accept',re_run_er:'val-revise',re_run_timeline:'val-revise',human_review:'val-human'}[r.action]||'val-bone';
-  const ocClass = {CLEAR_WINNER:'oc-clear',PARTIAL:'oc-partial',AMBIGUOUS:'oc-ambiguous'}[r.output_case]||'oc-partial';
-  document.getElementById('showrunnerBody').innerHTML = `
-    <div class="decision-card">
-      <div class="decision-action">
-        <div>
-          <div class="action-label">Final Action</div>
-          <div class="action-value ${actionColor}">${r.action.replace(/_/g,' ')}</div>
-        </div>
-        <div style="margin-left:24px;">
-          <div class="action-label">Output Classification</div>
-          <div class="output-case-badge ${ocClass}" style="margin-top:4px;">${r.output_case.replace(/_/g,' ')}</div>
-        </div>
-      </div>
-      <div class="reasoning-text">${r.reasoning}</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:14px;">
-        <div style="text-align:center;">
-          <div class="action-label">Loops</div>
-          <div style="font-family:'Cormorant Garamond',serif;font-size:22px;color:var(--bone);">${r.loops}</div>
-        </div>
-        <div style="text-align:center;">
-          <div class="action-label">Score</div>
-          <div style="font-family:'Cormorant Garamond',serif;font-size:22px;color:var(--bone);">${(r.score*100).toFixed(0)}%</div>
-        </div>
-        <div style="text-align:center;">
-          <div class="action-label">LLM</div>
-          <div style="font-family:'Cormorant Garamond',serif;font-size:22px;color:var(--bone);">${r.llm_used?'On':'Off'}</div>
-        </div>
-      </div>
-    </div>`;
-}
-
-function renderIterLog(r) {
-  document.getElementById('iterLogBody').innerHTML = `
-    <table class="iter-table">
-      <thead>
-        <tr>
-          <th>Pass</th><th>Timeline</th><th>Critique</th><th>Gaps</th><th>Resolvable</th><th>Recommendation</th><th>Score</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${r.iter_log.map(row=>`
-        <tr>
-          <td>${row.iteration}</td>
-          <td>${row.timeline_version}</td>
-          <td>${row.critique_version}</td>
-          <td>${row.gaps_detected}</td>
-          <td>${row.resolvable_gaps}</td>
-          <td>${row.recommended_action}</td>
-          <td style="font-family:'JetBrains Mono',monospace;color:${row.overall_score>=0.85?'var(--olive)':row.overall_score>=0.6?'var(--tobacco)':'#C97B82'};">${(row.overall_score*100).toFixed(0)}%</td>
-        </tr>`).join('')}
-      </tbody>
-    </table>`;
-}
 
 // ── Ground truth (optional): the run is scored against it ─────────────────
 let groundTruthFile = null;
@@ -1855,111 +1277,450 @@ async function setGroundTruth(fileList) {
   const f = Array.from(fileList || [])[0] || null;
   if (f) {
     try {
-      const data = JSON.parse(await f.text());
-      if (!data.ground_truth || !Array.isArray(data.observations)) throw new Error('not ground truth');
+      const data = JSON.parse((await f.text()).replace(/^﻿/, ''));
+      // an answer key: a designed case's (people + events) or a scenario's (key events in order)
+      if (!data.case_id || !(Array.isArray(data.events) || Array.isArray(data.key_events_in_order))) throw new Error('not a key');
+      const id = document.getElementById('caseIdInput').value.trim();
+      if (id && data.case_id !== id) {
+        showToast('Ground Truth', `${f.name} is for ${data.case_id}, not ${id}.`, true);
+        return;
+      }
     } catch {
-      showToast('Not a ground-truth file', `${f.name} needs "ground_truth" and "observations".`, true);
+      showToast('Not an answer key', `${f.name} needs a case_id and its events (an answer key).`, true);
       return;
     }
   }
   groundTruthFile = f;
   document.getElementById('name_gt').textContent = f ? f.name : 'Optional';
   document.getElementById('clear_gt').style.display = f ? '' : 'none';
+  updateGtStatus();
 }
 
+
+
+
+// ═══ Results view ═══════════════════════════════════════════════════════════
+// Sources: the /api/run-case result (timeline, people, critique, showrunner),
+// and the files the pipeline wrote under output/reports/ (served at /output by api.py):
+//   <case>_reconstruction.html / .json  (interactive page; every observation + its evidence)
+//   <case>_report.html / .pdf, <case>_reasoning_log.jsonl
+const escH = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const REPORTS = 'output/reports/';
+const files = id => ({
+  recon: `${REPORTS}${id}_reconstruction.html`, reconJson: `${REPORTS}${id}_reconstruction.json`,
+  html: `${REPORTS}${id}_report.html`, pdf: `${REPORTS}${id}_report.pdf`, log: `${REPORTS}${id}_reasoning_log.jsonl`,
+});
+const STATUS_TEXT = {
+  CLEAR: ['Clear', 'oc-clear', 'Nothing is left open: the review found no problem a rerun could still settle.'],
+  CLEAR_WINNER: ['Clear', 'oc-clear', 'Nothing is left open: the review found no problem a rerun could still settle.'],
+  PARTIAL: ['Partial', 'oc-partial', 'Usable, but some questions or warnings remain open. Read them before relying on those parts.'],
+  AMBIGUOUS: ['Ambiguous', 'oc-ambiguous', 'A blocking problem is still open, so parts of the reconstruction are unreliable. See the open questions.'],
+};
+let view = { obs: null, obsFor: null, obsFilter: 'all', obsSel: null, roleFilter: 'all', exists: {} };
+
+async function fileExists(url) {
+  if (url in view.exists) return view.exists[url];
+  try { const r = await fetch(url, { method: 'HEAD' }); view.exists[url] = r.ok; }
+  catch { view.exists[url] = false; }
+  return view.exists[url];
+}
+
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.output-tab').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  (btn || document.querySelector(`.output-tab[data-tab="${name}"]`)).classList.add('active');
+  if (!currentResult) return;
+  if (name === 'reconstruction') loadFrame('recon');
+  if (name === 'report') loadFrame('report');
+  if (name === 'evidence') loadObservations().then(renderObsList);
+  if (name === 'people') loadObservations().then(() => renderPeople(currentResult));
+}
+
+function showToastSafe(...a) { try { showToast(...a); } catch { /* toast is optional */ } }
+
+// ── render everything ─────────────────────────────────────────────────────
+function renderOutput(r) {
+  document.getElementById('outputSection').classList.add('visible');
+  document.getElementById('emptyState').style.display = 'none';
+  view = { obs: null, obsFor: null, obsFilter: 'all', obsSel: null, roleFilter: 'all', exists: {} };
+  ['reconFrame', 'reportFrame'].forEach(id => { const f = document.getElementById(id); f.removeAttribute('src'); delete f.dataset.case; });
+  document.querySelectorAll('.frame-missing').forEach(n => n.remove());
+  renderHeader(r);
+  renderOverview(r);
+  renderTimeline(r);
+  renderPeople(r);
+  renderReview(r);
+  renderReportLinks(r);
+  renderEvaluation(r);
+  updateGtStatus();
+  switchTab('overview');
+  requestAnimationFrame(() => document.getElementById('outputSection').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+}
+
+const evs = r => r.timeline_events || [];
+const ents = r => r.er_entities || [];
+const evTime = ev => ev.timestamp || ev.when || (Array.isArray(ev.claim_window) ? ev.claim_window[0] : '') || (Array.isArray(ev.window) ? ev.window[0] : '');
+const evBasis = ev => ev.basis || (ev.basis_words || '').toLowerCase() || '';
+function nameMap(r) { const m = {}; ents(r).forEach(e => m[e.entity_id] = e.primary_alias || e.entity_id); return m; }
+
+function renderHeader(r) {
+  const st = STATUS_TEXT[String(r.output_case || '').toUpperCase()] || [r.output_case || '—', 'oc-partial', ''];
+  const f = files(r.case_id);
+  const oq = (r.open_questions || []).length;
+  const claims = countClaims(r);
+  document.getElementById('resHeader').innerHTML = `
+    <div class="verdict-card">
+      <div class="verdict-top"><span class="verdict-case">${escH(r.case_id)}</span><span class="output-case-badge ${st[1]}">${escH(st[0])}</span>
+        <span class="note" style="margin:0;">${r.loops} review round(s) · ${r.llm_used ? 'LLM reasoning' : 'no LLM'}</span></div>
+      <div class="verdict-meaning">${escH(st[2])}</div>
+      ${r.reasoning ? `<div class="verdict-why"><b style="color:var(--ink-2)">Showrunner:</b> ${escH(r.reasoning)}</div>` : ''}
+      <div class="verdict-actions">
+        <a class="btn-ghost" onclick="switchTab('reconstruction')">🧭 Reconstruction</a>
+        <a class="btn-ghost" onclick="switchTab('report')">📄 Report</a>
+        <a class="btn-ghost" href="${escH(f.pdf)}" target="_blank" rel="noopener">⬇ PDF</a>
+        <a class="btn-ghost" onclick="switchTab('evaluation')">📊 Evaluation</a>
+      </div>
+    </div>
+    <div class="kpis">
+      ${kpi('Events', evs(r).length, `${(r.causal_links || []).length} cause links`, 'timeline')}
+      ${kpi('People & things', ents(r).length, roleSummary(r), 'people')}
+      ${kpi('Open questions', oq, oq ? 'for a human to look into' : 'none', 'review', oq ? 'val-human' : 'val-accept')}
+      ${kpi('Review rounds', r.loops, `final action: ${String(r.action || '').replace(/_/g, ' ')}`, 'review')}
+      ${kpi('Critique score', Math.round((r.score || 0) * 100) + '%', `${(r.issues || []).length} finding(s) in the kept round`, 'review', (r.score || 0) >= .85 ? 'val-accept' : (r.score || 0) >= .6 ? 'val-revise' : 'val-human')}
+      ${kpi('Evaluation', r.evaluation ? 'Scored' : '—', r.evaluation ? 'against the answer key' : 'add an answer key to score', 'evaluation', r.evaluation ? 'val-accept' : 'val-bone')}
+    </div>`;
+  void claims;
+}
+function kpi(label, value, sub, tab, cls) {
+  return `<div class="kpi${tab ? ' link' : ''}" ${tab ? `onclick="switchTab('${tab}')"` : ''}><div class="kpi-label">${escH(label)}</div>
+    <div class="kpi-value ${cls || 'val-bone'}">${escH(value)}</div><div class="kpi-sub">${escH(sub)}</div></div>`;
+}
+function roleSummary(r) {
+  const c = {}; ents(r).forEach(e => { const k = e.role || 'unknown'; c[k] = (c[k] || 0) + 1; });
+  return ['suspect', 'victim', 'witness', 'complainant'].filter(k => c[k]).map(k => `${c[k]} ${k}`).join(' · ') || 'roles in the People tab';
+}
+function countClaims(r) {
+  const c = {}; (r.open_questions || []).forEach(q => { c[q.kind] = (c[q.kind] || 0) + 1; }); return c;
+}
+
+function renderOverview(r) {
+  const E = evs(r);
+  const basis = {}; E.forEach(e => { const b = evBasis(e) || 'other'; basis[b] = (basis[b] || 0) + 1; });
+  const multi = E.filter(e => (e.independent_sources || 0) >= 2).length;
+  const untimed = E.filter(e => !evTime(e)).length;
+  const bar = (label, n, total, color) => `<div class="bar-row"><span>${escH(label)}</span>
+    <div class="bar-track"><div class="bar-fill" style="width:${total ? (n / total * 100) : 0}%;background:${color};"></div></div><b>${n}</b></div>`;
+  const BL = { observed: ['Seen or recorded', 'var(--good)'], reported: ['Reported by someone', 'var(--warn)'], alleged: ['Alleged (FIR only)', 'var(--bad)'] };
+  const basisRows = Object.entries(basis).sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => bar((BL[k] || [k])[0], n, E.length, (BL[k] || [0, 'var(--info)'])[1])).join('');
+  const kinds = {};
+  (r.open_questions || []).forEach(q => { kinds[q.kind] = (kinds[q.kind] || 0) + 1; });
+  const KQ = { disagreement: 'Reviewer and agent disagree', unsettled: 'Unsettled finding', claim_unresolved: 'FIR claim unresolved',
+               identity_unresolved: 'Who-is-who unresolved', order_unresolved: 'Order unknown', note: 'Note from the review',
+               for_the_report: 'For the report', regression: 'Rerun made it worse' };
+  const top = (r.open_questions || []).filter(q => !['identity_unresolved'].includes(q.kind)).slice(0, 6);
+  document.getElementById('overviewBody').innerHTML = `
+    <div class="ov-grid">
+      <div class="explain-card">
+        <div class="explain-title">How the events are known</div>
+        ${basisRows || '<div class="note">No events.</div>'}
+        <div class="mini-label">Strength</div>
+        ${bar('2+ independent sources', multi, E.length, 'var(--good)')}
+        ${bar('Time not known', untimed, E.length, 'var(--muted)')}
+        <div class="note">An event "seen or recorded" comes from a camera, log or recording; "alleged" means only the FIR says so, and it never counts as support for itself.</div>
+      </div>
+      <div class="explain-card">
+        <div class="explain-title">What is still open <span class="note" style="margin:0;font-weight:400;">${(r.open_questions || []).length} question(s)</span></div>
+        ${Object.entries(kinds).map(([k, n]) => `<span class="chip">${escH(KQ[k] || k)} · ${n}</span>`).join('') || '<div class="note">Nothing left open.</div>'}
+        <div style="margin-top:8px;">${top.map(q => qItem(q, KQ)).join('')}</div>
+        ${(r.open_questions || []).length ? `<a class="inline-link" style="margin:8px 0 0;display:inline-block;" onclick="switchTab('review')">All open questions →</a>` : ''}
+      </div>
+    </div>
+    <div class="deliv">
+      <div class="deliv-card" onclick="switchTab('reconstruction')"><div class="t">🧭 Narrative reconstruction</div>
+        <div class="d">Scene-by-scene walk through the final timeline with the real clips, recordings and documents.</div><div class="s" style="color:var(--accent)">Open →</div></div>
+      <div class="deliv-card" onclick="switchTab('report')"><div class="t">📄 Explainability report</div>
+        <div class="d">People, events, FIR claims, review rounds and every agent's reasoning, as HTML and PDF.</div><div class="s" style="color:var(--accent)">Open →</div></div>
+      <div class="deliv-card" onclick="switchTab('evaluation')"><div class="t">📊 Evaluation</div>
+        <div class="d">Scores against the case's answer key: claims, roles, traps.</div>
+        <div class="s" style="color:${r.evaluation ? 'var(--good)' : 'var(--muted)'}">${r.evaluation ? 'Scored ✓' : r.evaluation_error ? 'Failed: see tab' : 'Not scored yet: add an answer key →'}</div></div>
+    </div>`;
+}
+function qItem(q, KQ) {
+  const sev = q.severity === 'blocking' ? 'bad' : q.severity === 'warning' ? 'warn' : '';
+  return `<div class="q-item"><span class="q-kind ${sev ? 'chip ' + sev : ''}" style="margin:0;">${escH((KQ && KQ[q.kind]) || q.kind)}</span>
+    <div>${q.about ? `<b>${escH(q.about)}</b> · ` : ''}${escH(q.critique_says || q.note || '')}
+    ${q.critique_says && q.note && q.note !== q.critique_says ? `<div class="note" style="margin-top:3px;">Why open: ${escH(q.note)}</div>` : ''}</div></div>`;
+}
+
+// ── frames: reconstruction and report ─────────────────────────────────────
+async function loadFrame(which) {
+  const r = currentResult, f = files(r.case_id);
+  const frame = document.getElementById(which === 'recon' ? 'reconFrame' : 'reportFrame');
+  const wrap = document.getElementById(which === 'recon' ? 'reconWrap' : 'reportWrap');
+  const url = which === 'recon' ? f.recon : f.html;
+  if (which === 'recon') { document.getElementById('reconOpen').href = url; wrap.classList.add('dark'); }
+  if (frame.dataset.case === r.case_id) return;
+  frame.dataset.case = r.case_id;
+  wrap.querySelectorAll('.frame-missing').forEach(n => n.remove());
+  if (!(await fileExists(url))) {
+    wrap.insertAdjacentHTML('beforeend', `<div class="frame-missing"><div style="font-size:26px;">${which === 'recon' ? '🧭' : '📄'}</div>
+      <div><b>${which === 'recon' ? 'No reconstruction' : 'No report'} for ${escH(r.case_id)} yet.</b></div>
+      <div>Expected at <code>${escH(url)}</code>. It is written at the end of the run, unless the run was started with ${which === 'recon' ? '<code>--skip-video</code>' : '<code>--skip-report</code>'}.</div></div>`);
+    return;
+  }
+  frame.src = url;
+}
+
+function renderReportLinks(r) {
+  const f = files(r.case_id);
+  document.getElementById('reportLinks').innerHTML = `
+    <a class="output-file-link" href="${escH(f.html)}" target="_blank" rel="noopener">Open HTML ↗</a>
+    <a class="output-file-link" href="${escH(f.pdf)}" target="_blank" rel="noopener">Open PDF ↗</a>
+    <a class="output-file-link" href="${escH(f.pdf)}" download>⬇ Download PDF</a>
+    <a class="output-file-link" href="${escH(f.log)}" download>⬇ Reasoning log (.jsonl)</a>`;
+}
+
+// ── evidence & observations (from <case>_reconstruction.json) ─────────────
+async function loadObservations() {
+  const r = currentResult;
+  if (view.obsFor === r.case_id) return view.obs;
+  view.obsFor = r.case_id;
+  try {
+    const res = await fetch(files(r.case_id).reconJson);
+    view.obs = res.ok ? await res.json() : null;
+  } catch { view.obs = null; }
+  return view.obs;
+}
+function setObsFilter(f, btn) {
+  view.obsFilter = f;
+  document.querySelectorAll('#obsFilter button').forEach(b => b.classList.toggle('on', b === btn));
+  renderObsList();
+}
+const obsKind = it => it.fir ? 'fir' : (it.modality || 'text');
+function obsTime(it) {
+  const t = it.time || {}, f = s => s ? String(s).replace('T', ' ').slice(0, 19) : '?';
+  return t.kind === 'point' ? f(t.t) : t.kind === 'window' ? `${f(t.from)} – ${f(t.to)}` : 'time not known';
+}
+function renderObsList() {
+  const list = document.getElementById('obsList'), count = document.getElementById('obsCount');
+  const d = view.obs;
+  if (!d) {
+    list.innerHTML = `<div class="empty-row">No observation data for this case.<br><span class="note">Expected <code>${escH(files(currentResult.case_id).reconJson)}</code>, written with the reconstruction.</span></div>`;
+    count.textContent = ''; document.getElementById('obsDetail').innerHTML = '';
+    return;
+  }
+  const q = (document.getElementById('obsSearch').value || '').toLowerCase();
+  const rows = (d.sequence || []).filter(it => (view.obsFilter === 'all' || obsKind(it) === view.obsFilter)
+    && (!q || `${it.id} ${it.title} ${(it.evidence || {}).file} ${it.narration}`.toLowerCase().includes(q)));
+  count.textContent = `${rows.length} of ${(d.sequence || []).length} observations`;
+  list.innerHTML = rows.map(it => `<div class="obs-row${it.id === view.obsSel ? ' sel' : ''}" data-id="${escH(it.id)}">
+      <div><div class="obs-id">${escH(it.id)}</div><span class="obs-mod mod-${obsKind(it)}">${escH(obsKind(it))}</span></div>
+      <div><div class="obs-title">${escH(it.title)}</div><div class="obs-meta">${escH(obsTime(it))} · ${escH((it.evidence || {}).file || '')} · ${escH(it.event)}</div></div>
+    </div>`).join('') || '<div class="empty-row">Nothing matches.</div>';
+  list.querySelectorAll('.obs-row').forEach(el => el.onclick = () => showObs(el.dataset.id));
+  if (!view.obsSel && rows.length) showObs(rows[0].id);
+  else if (view.obsSel) showObs(view.obsSel, true);
+}
+function showObs(id, keepScroll) {
+  const d = view.obs; if (!d) return;
+  const it = (d.sequence || []).find(x => x.id === id); if (!it) return;
+  view.obsSel = id;
+  document.querySelectorAll('.obs-row').forEach(el => el.classList.toggle('sel', el.dataset.id === id));
+  const ev = it.evidence || {}, e = (d.events || []).find(x => x.id === it.event) || {};
+  const src = s => s ? REPORTS + s : '';
+  let media = '';
+  if (ev.missing) media = `<div class="note" style="margin:0;">${escH(ev.missing)} (${escH(ev.file)})</div>`;
+  else if (it.modality === 'video' && ev.src) media = `<video controls preload="metadata" ${ev.poster ? `poster="${escH(src(ev.poster))}"` : ''} src="${escH(src(ev.src))}${ev.start != null ? '#t=' + ev.start : ''}"></video>
+      <div class="note">Camera ${escH(ev.camera || '?')}${ev.start != null ? ` · ${ev.start}–${ev.end ?? '?'} s into the clip` : ''} · viewing copy (${escH(ev.how || 'copy')})</div>`;
+  else if (it.modality === 'audio' && ev.src) media = `<audio controls preload="metadata" src="${escH(src(ev.src))}${ev.start != null ? '#t=' + ev.start + (ev.end != null ? ',' + ev.end : '') : ''}"></audio>
+      <div class="note">${escH(ev.recording_type || 'recording')}${ev.start != null ? ` · ${ev.start}–${ev.end} s` : ''}${ev.speaker ? ' · ' + escH(ev.speaker) : ''}</div>`;
+  else media = `<div class="ev-quote">${escH(ev.excerpt || '')}</div>${ev.full_text ? `<details style="margin-top:8px;"><summary>Whole document</summary><pre style="white-space:pre-wrap;font-size:11.5px;max-height:260px;overflow:auto;margin-top:6px;">${escH(ev.full_text)}</pre></details>` : ''}`;
+  const chips = [];
+  if (it.fir) chips.push('<span class="chip bad">Allegation in the FIR</span>');
+  if (it.time && it.time.kind === 'window') chips.push('<span class="chip warn">Time is a window</span>');
+  if (it.time && it.time.kind === 'none') chips.push('<span class="chip warn">Time not known</span>');
+  if ((e.independent_sources || 0) >= 2) chips.push(`<span class="chip good">${e.independent_sources} independent sources</span>`);
+  (e.badges || []).forEach(b => chips.push(`<span class="chip info" title="${escH(b.objection)}">Review: ${escH(b.status)}</span>`));
+  document.getElementById('obsDetail').innerHTML = `
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">
+      <div><span class="obs-id">${escH(it.id)}</span> <span class="obs-mod mod-${obsKind(it)}">${escH(obsKind(it))}</span>
+        <div style="font-weight:650;font-size:14px;margin-top:6px;">${escH(it.title)}</div>
+        <div class="obs-meta">${escH(obsTime(it))} · ${escH(ev.file || '')}</div></div>
+      <a class="btn-ghost" onclick="openInRecon('${escH(it.id)}')" title="See it in the reconstruction">🧭</a>
+    </div>
+    <div style="margin-top:8px;">${chips.join('')}</div>
+    <div class="ev-media">${media}</div>
+    <div class="mini-label" style="margin-top:4px;">Narration</div>
+    <div style="font-size:13px;line-height:1.55;">${escH(it.narration || '')}</div>
+    <div class="mini-label">Event ${escH(e.id || it.event)}</div>
+    <div style="font-size:12px;color:var(--ink-2);">${escH(e.event_type || '')} — ${escH(e.content || '')}</div>
+    <div class="note" style="margin-top:4px;">${escH(e.basis_words || '')}${e.people && e.people.length ? ' · ' + escH(e.people.map(p => `${p.name} (${p.role})`).join(', ')) : ''}</div>
+    <details style="margin-top:12px;"><summary>Provenance</summary><table class="kv">${(it.details || []).map(([k, v]) => `<tr><td>${escH(k)}</td><td>${escH(v)}</td></tr>`).join('')}</table></details>`;
+  if (!keepScroll) document.getElementById('obsDetail').scrollTop = 0;
+}
+function openInRecon(id) {
+  switchTab('reconstruction');
+  const f = document.getElementById('reconFrame');
+  setTimeout(() => { if (f.dataset.case) f.src = files(currentResult.case_id).recon + '#' + id; }, 50);
+}
+
+// ── timeline ──────────────────────────────────────────────────────────────
+function renderTimeline(r) {
+  if (!r) return;
+  const names = nameMap(r);
+  const q = (document.getElementById('tlSearch').value || '').toLowerCase();
+  const all = evs(r);
+  const list = all.filter(ev => !q || JSON.stringify(ev).toLowerCase().includes(q));
+  document.getElementById('tlCount').textContent = `${list.length} of ${all.length} events · ${(r.causal_links || []).length} cause links`;
+  if (!list.length) { document.getElementById('timelineBody').innerHTML = '<div class="empty-row">No events.</div>'; return; }
+  const BC = { observed: 'good', reported: 'warn', alleged: 'bad' };
+  const head = `<div class="event-row head"><div>When</div><div class="event-entity" style="padding:8px 14px;">Who</div><div>What</div><div style="text-align:right;">Conf.</div></div>`;
+  document.getElementById('timelineBody').innerHTML = head + list.map(ev => {
+    const t = String(evTime(ev)).replace('T', ' ');
+    const time = t.length >= 16 ? `${escH(t.substring(11, 19))}<small>${escH(t.substring(0, 10))}${ev.claim_window && !ev.timestamp ? ' · window' : ''}</small>` : '<span style="color:var(--dim)">not known</span>';
+    const people = (ev.people || []).map(p => typeof p === 'string' ? (names[p] || p) : (p.name || p.id));
+    const who = people.length ? people.join(', ') : (ev.primary_alias || ev.entity_id || '—');
+    const conf = ev.confidence || 0;
+    const confColor = conf >= 0.75 ? 'var(--good)' : conf >= 0.5 ? 'var(--warn)' : 'var(--bad)';
+    const b = evBasis(ev);
+    const tags = (ev.event_type ? [ev.event_type] : (ev.action_tags || [])).map(x => `<span class="action-tag">${escH(x)}</span>`).join(' ');
+    const conflict = ev.conflict_note || ev.conflict_flag ? `<div class="conflict-flag" title="${escH(ev.conflict_note || 'conflict')}"></div>` : '';
+    return `
+    <div class="event-row" title="${escH((ev.event_id || '') + ' · ' + (ev.obs_ids || []).join(', '))}">
+      <div class="event-time">${time}</div>
+      <div class="event-entity"><div class="entity-alias" title="${escH(who)}">${escH(who)}</div>
+        <div class="entity-role">${escH(ev.event_id || ev.role || '')}${(ev.independent_sources || 0) >= 2 ? ` · ${ev.independent_sources} sources` : ''}</div></div>
+      <div class="event-action">${conflict}${tags}${b ? `<span class="chip ${BC[b] || ''}" style="margin:0;">${escH(b)}</span>` : ''}<div class="event-content" title="${escH(ev.content)}">${escH(ev.content)}</div></div>
+      <div class="event-conf"><div style="text-align:right;"><div class="conf-label">${(conf * 100).toFixed(0)}%</div>
+        <div class="conf-bar" style="margin-top:4px;"><div class="conf-fill" style="width:${conf * 100}%;background:${confColor};"></div></div></div></div>
+    </div>`;
+  }).join('');
+}
+
+// ── people & roles ────────────────────────────────────────────────────────
+function rolesFromObs() {
+  const m = {}; ((view.obs || {}).events || []).forEach(e => (e.people || []).forEach(p => { if (p.id && p.role) m[p.id] = p.role; }));
+  return m;
+}
+function renderPeople(r) {
+  if (!r) return;
+  const extra = rolesFromObs();
+  const people = ents(r).map(e => ({ ...e, role: (e.role && e.role !== 'unknown') ? e.role : (extra[e.entity_id] || e.role || 'unknown') }));
+  const counts = {}; people.forEach(p => counts[p.role] = (counts[p.role] || 0) + 1);
+  const roles = ['all', ...Object.keys(counts).sort()];
+  document.getElementById('roleFilter').innerHTML = roles.map(k => `<button class="${k === view.roleFilter ? 'on' : ''}" onclick="view.roleFilter='${escH(k)}';renderPeople(currentResult)">${escH(k)}${k === 'all' ? '' : ' · ' + counts[k]}</button>`).join('');
+  const q = (document.getElementById('pplSearch').value || '').toLowerCase();
+  const shown = people.filter(p => (view.roleFilter === 'all' || p.role === view.roleFilter)
+    && (!q || `${p.primary_alias} ${(p.aliases || []).join(' ')}`.toLowerCase().includes(q)));
+  document.getElementById('peopleBody').innerHTML = shown.map(p => `
+    <div class="person">
+      <div class="nm"><span title="${escH(p.primary_alias || p.entity_id)}">${escH(p.primary_alias || p.entity_id)}</span><span class="chip role-${escH(p.role)}" style="margin:0;">${escH(p.role)}</span></div>
+      <div class="id">${escH(p.entity_id)} · ${escH(p.entity_type || 'person')}${p.modalities ? ' · ' + escH([].concat(p.modalities).join(', ')) : ''}</div>
+      ${(p.aliases || []).length > 1 ? `<div style="margin-top:8px;">${p.aliases.map(a => `<span class="alias-chip" style="margin:0 4px 4px 0;display:inline-block;">${escH(a)}</span>`).join('')}</div>` : ''}
+      ${(p.possibly_same_as || []).length ? `<div class="note" style="margin-top:6px;">Might also be: ${escH(p.possibly_same_as.slice(0, 6).join(', '))}${p.possibly_same_as.length > 6 ? '…' : ''}</div>` : ''}
+      ${(p.alleged_roles || []).length ? `<div class="note" style="margin-top:4px;">The FIR calls them: ${escH([...new Set(p.alleged_roles)].join(', '))}</div>` : ''}
+      <div class="entity-conf-bar"><div class="entity-conf-fill" style="width:${((p.confidence_score || 0) * 100).toFixed(0)}%;"></div></div>
+      <div class="note" style="margin:0;">identity confidence ${((p.confidence_score || 0) * 100).toFixed(0)}%${p.earliest_timestamp ? ' · seen ' + escH(String(p.earliest_timestamp).replace('T', ' ').slice(0, 16)) : ''}</div>
+    </div>`).join('') || '<div class="empty-row">No one matches.</div>';
+}
+
+// ── review loop: Critique rounds, Showrunner decisions, open questions ─────
+function renderReview(r) {
+  const rows = r.iter_log || [];
+  const rounds = rows.map((s, i) => {
+    const act = s.action || s.recommended_action || '';
+    const actTxt = { re_run_er: 'Rerun Entity Resolution', re_run_timeline: 'Rerun Timeline', re_run_roles: 'Rerun Roles', finish: 'Finish', human_review: 'Finish with open questions' }[act] || act.replace(/_/g, ' ');
+    return `<div class="round"><div class="rail"><div class="num">${escH(s.round || s.iteration || i + 1)}</div><div class="line"></div></div>
+      <div class="body"><div class="act">${escH(actTxt)}</div>
+        <div class="note" style="margin-top:4px;">${escH(s.reasoning || (s.overall_score != null ? `score ${Math.round(s.overall_score * 100)}%` : ''))}</div></div></div>`;
+  }).join('');
+  const sevOrder = { blocking: 0, warning: 1, info: 2 };
+  const issues = [...(r.issues || [])].sort((a, b) => (sevOrder[a.severity] ?? 3) - (sevOrder[b.severity] ?? 3));
+  const KQ = { disagreement: 'Disagree', unsettled: 'Unsettled', claim_unresolved: 'Claim', identity_unresolved: 'Identity', order_unresolved: 'Order', note: 'Note', for_the_report: 'Report', regression: 'Regression' };
+  const oq = r.open_questions || [];
+  const idq = oq.filter(q => q.kind === 'identity_unresolved'), other = oq.filter(q => q.kind !== 'identity_unresolved');
+  const score = Math.max(0, Math.min(1, r.score || 0)), circ = 2 * Math.PI * 34;
+  const col = score >= 0.85 ? 'var(--good)' : score >= 0.6 ? 'var(--warn)' : 'var(--bad)';
+  document.getElementById('reviewBody').innerHTML = `
+    <div class="ov-grid">
+      <div>
+        <div class="explain-title">Rounds <span class="note" style="margin:0;font-weight:400;">Critique → Showrunner decision</span></div>
+        <div class="rounds">${rounds || '<div class="note">No rounds recorded.</div>'}</div>
+      </div>
+      <div class="explain-card">
+        <div style="display:flex;gap:16px;align-items:center;margin-bottom:10px;">
+          <div class="score-ring" style="width:84px;height:84px;"><svg width="84" height="84" viewBox="0 0 84 84"><circle class="score-ring-bg" cx="42" cy="42" r="34"/>
+            <circle class="score-ring-fill" cx="42" cy="42" r="34" stroke="${col}" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - score)}"/></svg>
+            <div class="score-number"><div class="score-big" style="font-size:22px;">${Math.round(score * 100)}</div></div></div>
+          <div><div class="explain-title" style="margin:0;">Findings in the kept round</div><div class="note" style="margin:2px 0 0;">The round the Showrunner kept as the final result. Each finding has a severity and the agent that owns it.</div></div>
+        </div>
+        ${issues.map(i => `<div class="issue-row" style="padding:10px 0;"><span class="severity-pill ${{blocking:'sev-blocking',warning:'sev-warning',info:'sev-info'}[i.severity] || 'sev-info'}">${escH(i.severity)}</span>
+          <div><div class="issue-check">${escH(String(i.check || '').replace(/_/g, ' '))}${i.owner && i.owner !== 'none' ? ` <span class="note" style="margin:0;font-weight:400;">→ ${escH(i.owner)}</span>` : ''}</div>
+          <div class="issue-detail">${escH(i.detail)}</div></div></div>`).join('') || '<div class="note">No findings.</div>'}
+      </div>
+    </div>
+    <div class="explain-card" style="margin-top:14px;">
+      <div class="explain-title">Open questions for a human <span class="note" style="margin:0;font-weight:400;">${oq.length}</span></div>
+      ${other.map(q => qItem(q, KQ)).join('') || '<div class="note">None besides identity questions.</div>'}
+      ${idq.length ? `<details style="margin-top:10px;"><summary>${idq.length} who-is-who question(s)</summary>${idq.map(q => qItem(q, KQ)).join('')}</details>` : ''}
+    </div>`;
+}
+
+// ── evaluation ────────────────────────────────────────────────────────────
+function updateGtStatus() {
+  const s = document.getElementById('gtStatus'); if (!s) return;
+  s.innerHTML = groundTruthFile ? `Chosen: <code>${escH(groundTruthFile.name)}</code>` : 'No answer key chosen. It stays on your machine until you score.';
+  const b = document.getElementById('evalBtn'); if (b) b.disabled = !groundTruthFile || !currentResult;
+}
+// The same two calls the run makes: upload the key (kind=ground_truth), then /api/evaluate.
+async function evaluateRun(caseId) {
+  currentResult.evaluation = null; currentResult.evaluation_error = null;
+  try {
+    const up = await fetch(`/api/upload?case_id=${encodeURIComponent(caseId)}&kind=ground_truth&filename=${encodeURIComponent(groundTruthFile.name)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: groundTruthFile });
+    if (!up.ok) throw new Error((await up.json().catch(() => ({}))).detail || 'Upload of the ground truth failed.');
+    const er = await fetch('/api/evaluate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ case_id: caseId, ground_truth_file: groundTruthFile.name }) });
+    const ev = await er.json().catch(() => ({}));
+    if (!er.ok) throw new Error(ev.detail || 'Evaluation failed.');
+    currentResult.evaluation = ev;
+  } catch (e) { currentResult.evaluation_error = String(e.message || e); }
+}
+async function evaluateCurrent() {
+  if (!currentResult || !groundTruthFile) return;
+  const b = document.getElementById('evalBtn'); b.disabled = true; b.textContent = 'Scoring…';
+  await evaluateRun(currentResult.case_id);
+  b.textContent = 'Score this run'; updateGtStatus();
+  renderEvaluation(currentResult); renderHeader(currentResult); renderOverview(currentResult);
+  saveToHistory(currentResult); renderSidebar();
+  showToastSafe(currentResult.evaluation ? 'Evaluation done' : 'Evaluation failed', currentResult.evaluation ? 'Scores are in the Evaluation tab.' : currentResult.evaluation_error, !currentResult.evaluation);
+}
 function renderEvaluation(r) {
   const body = document.getElementById('evaluationBody');
-  const esc = v => String(v ?? '—').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  if (r.evaluation_error) {
-    body.innerHTML = `<div class="explain-card"><div class="explain-title">Evaluation</div>
-      <div style="color:var(--text-dim);font-size:12px;">${esc(r.evaluation_error)}</div></div>`;
-    return;
-  }
+  const card = (title, html, wide) => `<div class="explain-card${wide ? ' wide' : ''}"><div class="explain-title">${title}</div>${html}</div>`;
+  if (r.evaluation_error) { body.innerHTML = card('Evaluation failed', `<div class="note" style="margin:0;color:var(--bad);">${escH(r.evaluation_error)}</div>`, true); return; }
   const ev = r.evaluation;
-  if (!ev) {
-    body.innerHTML = `<div class="explain-card"><div class="explain-title">Evaluation</div>
-      <div style="color:var(--text-dim);font-size:12px;line-height:1.6;">No ground truth was given for this run.
-      Add the case's ground-truth file (e.g. CASE_ATM_001.json) under Case Evidence before running to score it here.</div></div>`;
+  if (!ev || !ev.summary_markdown) {
+    body.innerHTML = card('Not scored yet', `<div class="note" style="margin:0;">Choose the case's answer key above (for example <code>CASE_ATM_107_answer_key_with_scoring.json</code>) and press <b>Score this run</b>. You can also choose it before running, in step 2. Scoring is local and makes no API calls.</div>`, true);
     return;
   }
-  const fmt = v => (typeof v === 'number' && !Number.isInteger(v)) ? v.toFixed(3) : esc(v);
-  const rows = ev.scores.map(s => `<tr><td style="padding:6px 10px;border-bottom:1px solid rgba(128,128,128,.2);">${esc(s.metric)}</td>
-      <td style="padding:6px 10px;border-bottom:1px solid rgba(128,128,128,.2);text-align:right;font-variant-numeric:tabular-nums;">${fmt(s.value)}</td></tr>`).join('');
-  const list = (label, items) => items && items.length ? `<div style="margin-top:6px;"><b>${label}:</b> ${items.map(esc).join(', ')}</div>` : '';
-  const merges = (ev.wrong_merges || []).map(m => m.join(' + '));
-  const findings = (ev.findings || []).map(f => `<li style="margin:4px 0;"><code>${esc(f.check)}</code> ${esc(f.detail)}</li>`).join('');
-  const untracedFir = (ev.untraced || []).filter(u => u.fir).length;
-  const untracedOther = (ev.untraced || []).length - untracedFir;
-  body.innerHTML = `
-    <div class="explain-card">
-      <div class="explain-title">Scores against the ground truth</div>
-      <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;">${rows}</table></div>
-      <div style="margin-top:10px;font-size:11px;color:var(--text-dim);line-height:1.6;">
-        ${list('Missed events', ev.missed)}${list('Half credit (merged into another event)', ev.half_credit)}
-        ${list('Unobservable (no evidence of them)', ev.unobservable)}${list('ER wrong merges', merges)}
-        <div style="margin-top:6px;">${(ev.traced || []).length} observations traced to the ground truth;
-        ${untracedFir} from the FIR (no ground-truth observation)${untracedOther ? `, ${untracedOther} other untraced` : ''}.
-        Scored on ${esc(ev.timeline_file)} and ${esc(ev.er_file)}.</div>
-      </div>
-    </div>
-    <div class="explain-card">
-      <div class="explain-title">Critique findings (${(ev.findings || []).length})</div>
-      <ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.5;">${findings || '<li>None</li>'}</ul>
-    </div>`;
-}
-
-function renderPostOutputs(r) {
-  // Produced by the pipeline's last steps (reconstruction_builder.py and
-  // report_builder.py) during the /api/run-case call that just completed.
-  // Served by pipeline/api.py's static mount at /output.
-  const reconName = `${r.case_id}_reconstruction.html`;
-  const reconPath = `output/reports/${reconName}`;
-  const reportName = `${r.case_id}_report.pdf`;
-  const htmlName   = `${r.case_id}_report.html`;
-  const reportPath = `output/reports/${reportName}`;
-  const htmlPath   = `output/reports/${htmlName}`;
-  document.getElementById('postOutputsGrid').innerHTML = `
-    <div class="explain-card">
-      <div class="explain-title">Interactive Reconstruction</div>
-      <div class="output-file-row">
-        <div class="output-file-icon">🧭</div>
-        <div class="output-file-info">
-          <div class="output-file-name">${reconName}</div>
-          <div class="output-file-path">${reconPath}</div>
-        </div>
-        <a class="output-file-link" href="${reconPath}" target="_blank" rel="noopener">Open</a>
-      </div>
-      <div style="margin-top:10px;font-size:10px;color:var(--text-dim);line-height:1.6;">
-        Step through every observation of the final timeline in order, with the real video clips and recordings (they play only when you press Play), the text, a narration and the provenance of each.
-      </div>
-    </div>
-    <div class="explain-card">
-      <div class="explain-title">Report</div>
-      <div class="output-file-row">
-        <div class="output-file-icon">📄</div>
-        <div class="output-file-info">
-          <div class="output-file-name">${reportName}</div>
-          <div class="output-file-path">${reportPath}</div>
-        </div>
-        <a class="output-file-link" href="${reportPath}" target="_blank" rel="noopener">Open PDF</a>
-      </div>
-      <div class="output-file-row">
-        <div class="output-file-icon">🌐</div>
-        <div class="output-file-info">
-          <div class="output-file-name">${htmlName}</div>
-          <div class="output-file-path">${htmlPath}</div>
-        </div>
-        <a class="output-file-link" href="${htmlPath}" target="_blank" rel="noopener">Open HTML</a>
-      </div>
-      <div style="margin-top:10px;font-size:10px;color:var(--text-dim);line-height:1.6;">
-        The PDF is the fixed record. The HTML has the same report with clickable evidence, search, and every AI question and answer in the reasoning trail.
-      </div>
-    </div>`;
-}
-
-function renderOutputCaseBadge(r) {
-  const cls = {CLEAR_WINNER:'oc-clear',PARTIAL:'oc-partial',AMBIGUOUS:'oc-ambiguous'}[r.output_case]||'oc-partial';
-  document.getElementById('outputCaseBadge').innerHTML = `<span class="output-case-badge ${cls}">${r.output_case.replace(/_/g,' ')}</span>`;
+  const fmt = v => v === null || v === undefined ? 'N/A' : (typeof v === 'number' && !Number.isInteger(v)) ? v.toFixed(3) : escH(v);
+  const scores = ev.scores || [];
+  const head = scores.filter(s => typeof s.value === 'number').slice(0, 4);
+  const pct = v => (v <= 1 && v >= 0 && !Number.isInteger(v)) ? Math.round(v * 100) + '%' : fmt(v);
+  const rows = scores.map(s => `<tr><td>${escH(s.metric)}</td><td>${fmt(s.value)}</td></tr>`).join('');
+  const warn = (ev.warnings || []).map(w => `<div style="margin-top:4px;color:var(--warn);">⚠ ${escH(w)}</div>`).join('');
+  const L = ev.links || {};
+  const file = u => u ? `<a class="output-file-link" href="${escH(u)}" target="_blank" rel="noopener">${escH(u.split('/').pop())}</a>` : '';
+  body.innerHTML =
+    `<div class="eval-headline wide" style="grid-column:1/-1;">${head.map(s => kpi(s.metric, pct(s.value), '', null)).join('')}</div>`
+    + card(`All scores <span class="note" style="margin:0;font-weight:400;">${escH(ev.ground_truth)}</span>`,
+      `<div style="overflow-x:auto;"><table class="eval-table">${rows}</table></div>
+       <div class="note">N/A = not measurable for this case (never counted as 0). ${ev.queued_for_review ? `${ev.queued_for_review} borderline item(s) queued for human review.` : ''}${warn}</div>
+       <div class="link-row">${L.pdf ? `<a class="output-file-link" href="${escH(L.pdf)}" download>⬇ Evaluation PDF</a>` : ''}${file(L.markdown)}${file(L.json)}${file(L.figures)}${file(L.review_queue)}</div>`)
+    + card('Full summary', `<pre class="eval-summary">${escH(ev.summary_markdown)}</pre>`);
 }
 
 // ── Sidebar ────────────────────────────────────────────────────────────────
@@ -1990,7 +1751,7 @@ function renderSidebar() {
     return `
     <div class="case-item ${active}" onclick="loadCase('${c.case_id}')">
       <div class="case-id">${c.case_id}</div>
-      <div class="case-meta">${c.fir?.location||c.template||'—'}</div>
+      <div class="case-meta">${escH(c.fir?.location||c.template||'—')}</div>
       <div class="case-badges">
         <span class="badge ${verdClass}">${verdLabel}</span>
         <span class="badge badge-loops">${c.loops}×</span>
@@ -2022,8 +1783,9 @@ function clearAll() {
   currentResult = null;
   for (const kind of Object.keys(evidence)) evidence[kind] = [];
   pendingManifestEntries = [];
+  caseManifest = null;
+  document.getElementById('caseIdInput').readOnly = false;
   document.getElementById('caseIdInput').value = '';
-  document.getElementById('analyseVideo').checked = false;
   renderEvidencePanel();
   for (const kind of Object.keys(EV_RULES)) document.getElementById('drop_' + kind).classList.remove('drag-over');
   document.getElementById('outputSection').classList.remove('visible');
@@ -2035,8 +1797,175 @@ function clearAll() {
   renderSidebar();
 }
 
+
+// ── Live pipeline stepper (polls GET /api/progress while a run is going) ─────
+const STAGES = [
+  { key: 'fir',        label: 'FIR Agent' },
+  { key: 'brief',      label: 'Case Brief Agent' },
+  { key: 'extract',    label: 'Extractors', parts: [['text', 'Text'], ['audio', 'Audio'], ['video', 'Video']] },
+  { key: 'er',         label: 'Entity Resolution', loop: true },
+  { key: 'timeline',   label: 'Timeline', loop: true },
+  { key: 'roles',      label: 'Roles', loop: true },
+  { key: 'critique',   label: 'Critique', loop: true },
+  { key: 'showrunner', label: 'Showrunner', loop: true },
+  { key: 'outputs',    label: 'Explainability report & narrative reconstruction' },
+];
+const ORDER = STAGES.map(s => s.key);
+let prog = null;   // {caseId, since, timer, started, running, runningSince, round, state:{}, parts:{}, failed, ok}
+
+function expectedEvidence() {
+  const has = m => (evidence[m] || []).length || caseFiles(m).length;
+  const e = { fir: !!has('fir'), text: !!has('text'), audio: !!has('audio'), video: !!has('video') };
+  e.raw = e.fir || e.text || e.audio || e.video;
+  return e;
+}
+
+function fmtElapsed(ms) {
+  const s = Math.max(0, Math.round(ms / 1000)), m = Math.floor(s / 60);
+  return m ? `${m}m ${String(s % 60).padStart(2, '0')}s` : `${s}s`;
+}
+
+function renderStepper() {
+  const box = document.getElementById('pipelineSteps');
+  if (!box) return;
+  const exp = expectedEvidence();
+  const st = (prog && prog.state) || {};
+  const parts = (prog && prog.parts) || {};
+  const skip = { fir: !exp.fir && (exp.raw || !!prog), brief: !exp.raw && !!prog, extract: !exp.raw && !!prog };
+  const icon = (state, n) => state === 'done' ? '✓' : state === 'failed' ? '✕' : state === 'skipped' ? '–' : n;
+  const chip = (cls, ic, text, sub, title) =>
+    `<span class="stp ${cls}" title="${escH(title || text)}"><span class="ic">${ic}</span>${escH(text)}${sub ? `<span class="sub">${escH(sub)}</span>` : ''}</span>`;
+  let html = '', n = 0, loopOpen = false;
+  STAGES.forEach((s, i) => {
+    n++;
+    const state = skip[s.key] ? 'skipped' : (st[s.key] || 'pending');
+    if (s.loop && !loopOpen) {
+      html += `${i ? '<span class="step-arrow">→</span>' : ''}<span class="stp-group loop-group"><span class="lbl">↺ Loop${prog && prog.round ? ' · round ' + prog.round : ''}</span>`;
+      loopOpen = true;
+    } else if (!s.loop && loopOpen) {
+      html += '</span>'; loopOpen = false;
+      html += '<span class="step-arrow">→</span>';
+    } else if (i) {
+      html += s.loop ? '<span class="step-arrow">→</span>' : '<span class="step-arrow">→</span>';
+    }
+    const sub = state === 'running' && prog ? fmtElapsed(Date.now() - prog.runningSince) : '';
+    if (s.parts) {
+      html += `<span class="stp-group"><span class="lbl">${escH(s.label)}</span>` + s.parts.map(([k, lab]) => {
+        const ps = (!exp[k] && (exp.raw || prog)) ? 'skipped' : (parts[k] || (state === 'done' ? 'done' : state === 'running' ? 'running' : 'pending'));
+        return chip(ps, icon(ps, '•'), lab, '', ps === 'skipped' ? `${lab}: no ${lab.toLowerCase()} evidence in this case` : `${lab} extractor`);
+      }).join('') + '</span>';
+    } else {
+      const short = s.key === 'outputs' ? 'Report & Reconstruction' : s.label;
+      html += chip(state, icon(state, n), short, sub, s.label);
+    }
+  });
+  if (loopOpen) html += '</span>';
+  html += `<div class="stepper-note">${prog && prog.unavailable
+    ? 'Live stage tracking needs the <code>/api/progress</code> endpoint in pipeline/api.py; the run itself is not affected.'
+    : 'Entity Resolution → Showrunner repeats until the Critique leaves nothing a rerun could settle (at most 3 rounds); the Showrunner keeps the best round.'}</div>`;
+  box.innerHTML = html;
+
+  const now = document.getElementById('stageNow'), txt = document.getElementById('stageNowText');
+  now.className = 'stage-now' + (prog ? (prog.failed ? ' failed' : prog.ok ? ' done' : ' running') : '');
+  if (!prog) txt.textContent = 'Idle';
+  else if (prog.failed) txt.textContent = `Stopped${prog.running ? ' during ' + labelOf(prog.running) : ''} · ${fmtElapsed(Date.now() - prog.started)}`;
+  else if (prog.ok) txt.textContent = `Finished · ${fmtElapsed(prog.finished - prog.started)}`;
+  else txt.textContent = prog.running ? `${labelOf(prog.running)} running · ${fmtElapsed(Date.now() - prog.started)} total` : 'Starting…';
+}
+
+function labelOf(key) {
+  if (key === 'extract' && prog && prog.parts) {
+    const run = Object.entries(prog.parts).filter(([, v]) => v === 'running').map(([k]) => k[0].toUpperCase() + k.slice(1));
+    if (run.length) return `Extractors (${run.join(', ')})`;
+  }
+  const s = STAGES.find(x => x.key === key);
+  return s ? (key === 'outputs' ? 'Report & reconstruction' : s.label) : key;
+}
+
+function applyProgress(p) {
+  const exp = expectedEvidence(), S = p.stages || {}, last = {};
+  const t = k => (S[k] ? S[k].last : 0);
+  last.fir = t('fir'); last.brief = t('brief');
+  last.extract = Math.max(t('text'), t('audio'), t('video'), t('merge'));
+  ['er', 'timeline', 'roles', 'critique', 'showrunner'].forEach(k => last[k] = t(k));
+  last.outputs = Math.max(t('reconstruction'), t('report'));
+  const done = {
+    fir: !!S.fir, brief: !!S.brief,
+    extract: !!S.merge || (exp.raw && ['text', 'audio', 'video'].every(k => !exp[k] || S[k])),
+    er: !!S.er, timeline: !!S.timeline, roles: !!S.roles, critique: !!S.critique, showrunner: !!S.showrunner,
+    outputs: !!S.report,
+  };
+  // a later stage finished, so the earlier ones did too
+  let seenLater = false;
+  for (let i = ORDER.length - 1; i >= 0; i--) { if (done[ORDER[i]]) seenLater = true; else if (seenLater) done[ORDER[i]] = true; }
+  const skipped = k => (k === 'fir' && !exp.fir) || ((k === 'brief' || k === 'extract') && !exp.raw);
+  // what runs now: the stage after the one that finished last (a Showrunner rerun goes back into the loop)
+  let latest = null, lt = 0;
+  for (const k of ORDER) if (last[k] > lt) { lt = last[k]; latest = k; }
+  const nextAfter = k => { let i = ORDER.indexOf(k) + 1; while (i < ORDER.length && skipped(ORDER[i])) i++; return ORDER[i] || null; };
+  let running;
+  if (!latest) { running = ORDER.find(k => !skipped(k)); }
+  else if (latest === 'showrunner') {
+    running = { re_run_er: 'er', re_run_timeline: 'timeline', re_run_roles: 'roles' }[p.decision] || 'outputs';
+  } else running = done[latest] ? nextAfter(latest) : latest;   // e.g. one extractor done, others still running
+  if (latest === 'outputs' && S.report) running = null;   // report written: the run is wrapping up
+  const state = {};
+  for (const k of ORDER) state[k] = skipped(k) ? 'skipped' : done[k] ? 'done' : 'pending';
+  if (running) state[running] = 'running';
+  const parts = {};
+  for (const k of ['text', 'audio', 'video']) {
+    if (!exp[k]) continue;
+    parts[k] = S[k] || done.extract ? 'done' : (state.extract === 'running' ? 'running' : 'pending');
+  }
+  if (running !== prog.running) { prog.running = running; prog.runningSince = Date.now(); }
+  prog.state = state; prog.parts = parts;
+  prog.round = (S.critique ? S.critique.count : 0) + (['er', 'timeline', 'roles', 'critique'].includes(running) ? 1 : 0) || (S.er ? 1 : 0);
+  document.getElementById('progressLabel').textContent = running
+    ? `${labelOf(running)} running${prog.round && STAGES.find(s => s.key === running).loop ? ' (round ' + prog.round + ')' : ''}…`
+    : 'Finishing up…';
+}
+
+async function startProgress(caseId) {
+  stopProgress();
+  prog = { caseId, since: 0, started: Date.now(), runningSince: Date.now(), running: null, state: {}, parts: {}, round: 0 };
+  try {
+    const r = await fetch(`/api/progress?case_id=${encodeURIComponent(caseId)}`);
+    if (!r.ok) throw new Error(String(r.status));
+    prog.since = (await r.json()).now;
+  } catch { prog.unavailable = true; renderStepper(); prog.tick = setInterval(renderStepper, 1000); return; }
+  applyProgress({ stages: {} });
+  renderStepper();
+  const poll = async () => {
+    if (!prog || prog.ok || prog.failed) return;
+    try {
+      const r = await fetch(`/api/progress?case_id=${encodeURIComponent(caseId)}&since=${prog.since}`);
+      if (r.ok && prog && !prog.ok && !prog.failed) applyProgress(await r.json());
+    } catch { /* a missed poll is fine */ }
+    renderStepper();
+  };
+  prog.timer = setInterval(poll, 1500);
+  prog.tick = setInterval(renderStepper, 1000);   // keeps the elapsed time moving between polls
+}
+
+function stopProgress() {
+  if (!prog) return;
+  clearInterval(prog.timer); clearInterval(prog.tick);
+}
+
+function finishProgress(ok) {
+  if (!prog) return;
+  stopProgress();
+  prog.finished = Date.now();
+  document.getElementById('progressLabel').textContent = ok ? `Done in ${fmtElapsed(prog.finished - prog.started)}` : 'Run stopped';
+  if (ok) { prog.ok = true; for (const k of ORDER) if (prog.state[k] !== 'skipped') prog.state[k] = 'done';
+            for (const k of Object.keys(prog.parts)) prog.parts[k] = 'done'; }
+  else { prog.failed = true; if (prog.running) prog.state[prog.running] = 'failed'; }
+  renderStepper();
+}
+
 // ── Init ───────────────────────────────────────────────────────────────────
 loadCases();
+renderStepper();
 </script>
 </body>
 </html>

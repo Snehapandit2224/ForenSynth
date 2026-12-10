@@ -20,7 +20,7 @@ from evidence_manifest import real_time
 from obs_format import CANT_TELL, add_source, appearance_text, clean_attributes, iso, place
 
 from . import config as C
-from .backends import BACKENDS
+from .backends import BACKENDS, QuotaUsedUp
 from .loop import MAX_API_CALLS, run_loop
 from .prompt import SYSTEM, build_user_prompt
 from .quality import measure
@@ -324,12 +324,28 @@ class VideoAgent:
                                                  bool(run["unresolved_issues"]), stills)
         return observations, {**log, "obs_ids": [o["obs_id"] for o in observations], "flags": flags}
 
+    def _failed_log(self, entry, error):
+        return {"evidence_id": entry["evidence_id"], "clip": Path(entry["path"]).name, "model": self.model_id,
+                "failed": True, "error": error, "obs_ids": [], "flags": []}
+
     def process(self, entries, on_clip=None):
         """on_clip(observations, log) is called after each clip."""
         all_obs, logs = [], []
+        quota_gone = None
         for entry in entries:
             print(f"[video] {entry['evidence_id']}: {Path(entry['path']).name}", flush=True)
-            obs, log = self.process_clip(entry)
+            if quota_gone:
+                obs, log = [], self._failed_log(entry, quota_gone)
+            else:
+                try:
+                    obs, log = self.process_clip(entry)
+                except QuotaUsedUp as exc:             # every later clip would fail the same way
+                    quota_gone = str(exc)
+                    obs, log = [], self._failed_log(entry, quota_gone)
+                except Exception as exc:               # one clip's error (e.g. the model kept timing out) never
+                    obs, log = [], self._failed_log(entry, f"{type(exc).__name__}: {str(exc)[:200]}")   # loses the others
+            if log.get("error"):
+                print(f"   ! {log['error']}", flush=True)
             if log.get("failed"):
                 print("   ! no answer from the model: its earlier result (if any) is kept; run this clip again later", flush=True)
             for o in obs:

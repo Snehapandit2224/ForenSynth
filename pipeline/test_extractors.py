@@ -809,3 +809,118 @@ def test_a_passive_by_clause_only_names_the_doer_of_its_own_act():
     ev = {"actor": "CashCo", "content": "CashCo assigned the ticket to Ravi.",
           "evidence": "Ticket CL-1 was raised by Deccan Cooperative Bank. It was assigned to our technician Ravi."}
     assert T.passive_doer(ev)["actor"] == "CashCo"
+
+
+# ── the video agent survives a slow or failing model ─────────────────────────
+
+def test_video_retries_a_deadline_exceeded_answer(monkeypatch):
+    from types import SimpleNamespace as NS
+    from video_agent import backends as VB
+
+    class ServerError(Exception):
+        pass
+
+    replies = [ServerError("504 DEADLINE_EXCEEDED. Deadline expired before operation could complete."),
+               NS(text='{"ok": 1}')]
+
+    def generate_content(**_):
+        r = replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+    b = object.__new__(VB.GeminiBackend)
+    b.model, b.client = "m", NS(models=NS(generate_content=generate_content))
+    monkeypatch.setattr(VB, "_router", lambda: None)
+    monkeypatch.setattr(VB.time, "sleep", lambda s: None)
+    assert b.chat("sys", [{"role": "user", "parts": [{"text": "hi"}]}]) == '{"ok": 1}'
+
+
+def test_one_failing_clip_does_not_lose_the_others_and_a_used_up_quota_stops():
+    from video_agent.backends import QuotaUsedUp
+    a = object.__new__(V.VideoAgent)
+    a.model_id = "m"
+    entries = [{"evidence_id": f"E{i}", "path": f"c{i}.mp4"} for i in (1, 2, 3, 4)]
+    asked = []
+
+    def clip(e):
+        asked.append(e["evidence_id"])
+        if e["evidence_id"] == "E1":
+            raise RuntimeError("504 DEADLINE_EXCEEDED")
+        if e["evidence_id"] == "E3":
+            raise QuotaUsedUp("the daily quota of m is used up")
+        return [{"obs_id": "V1", "timestamp": "", "event_type": "MOVE", "confidence": 0.9, "content": "x"}], \
+            {"evidence_id": e["evidence_id"], "clip": e["path"], "obs_ids": ["V1"], "flags": []}
+    a.process_clip = clip
+    saved = []
+    obs, logs = a.process(entries, on_clip=lambda o, l: saved.append(l["evidence_id"]))
+    assert asked == ["E1", "E2", "E3"]                         # E4 is not asked once the quota is gone
+    assert [l.get("failed", False) for l in logs] == [True, False, True, True]
+    assert len(obs) == 1 and saved == ["E1", "E2", "E3", "E4"]
+    assert "DEADLINE" in logs[0]["error"] and "quota" in logs[3]["error"]
+
+
+def test_a_field_agent_request_fits_the_providers_minute_and_is_not_read_as_a_used_up_day(monkeypatch):
+    import llm_client as LC
+    seen = {}
+    monkeypatch.setattr(LC, "_ledger_tpm", lambda m: 8000)
+    def reserve(model, tokens, agent):
+        seen["tokens"] = tokens
+        return ("day", 0.0) if tokens > 8000 else ("ok", 0.0)
+    monkeypatch.setattr(LC, "_reserve", reserve)
+    c = LC.GroqJSON.__new__(LC.GroqJSON)
+    c.__dict__.update(_client=object(), model="openai/gpt-oss-120b", fallback_model=None, label="fir",
+                      calls_made=0, max_calls=5, min_interval_sec=0, _last_call=0)
+    monkeypatch.setattr(type(c), "available", property(lambda self: self._client is not None), raising=False)
+    try:
+        c._ask("s" * 3000, "u" * 3000, 8192)              # what the audio agent asks for
+    except Exception:
+        pass                                   # the fake client cannot answer; only the reservation matters here
+    # the whole minute, not the margin's 6400: a long prompt (an audio part ~3500 tokens) keeps ~4300 to answer in
+    assert 6400 < seen["tokens"] <= 8000 and c._client is not None
+
+
+def test_a_question_that_never_says_json_is_still_sent_in_json_mode(monkeypatch):
+    import llm_client as LC
+    sent = []
+
+    class Fake:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kw):
+                    sent.append(kw["messages"])
+                    raise RuntimeError("no answer")
+    monkeypatch.setattr(LC, "_reserve", lambda m, t, a: ("ok", 0.0))
+    monkeypatch.setattr(LC.time, "sleep", lambda s: None)
+    c = LC.GroqJSON.__new__(LC.GroqJSON)
+    c.__dict__.update(_client=Fake(), model="openai/gpt-oss-120b", fallback_model=None, label="audio",
+                      calls_made=0, max_calls=1, min_interval_sec=0, _last_call=0)
+    c._ask('Return ONLY: {"named": []}', "transcript", 1024)
+    assert "json" in (sent[0][0]["content"] + sent[0][1]["content"]).lower()
+    c.__dict__.update(calls_made=0)
+    c._ask("Answer as a JSON object.", "x", 1024)
+    assert sent[1][0]["content"] == "Answer as a JSON object."          # already says it: left as it is
+
+
+def test_the_first_attempt_reasons_as_the_agent_is_set_and_retries_reason_less(monkeypatch):
+    import llm_client as LC
+    efforts = []
+
+    class Fake:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kw):
+                    efforts.append(kw["reasoning_effort"])
+                    raise RuntimeError("no answer")
+    monkeypatch.setattr(LC, "_reserve", lambda m, t, a: ("ok", 0.0))
+    monkeypatch.setattr(LC.time, "sleep", lambda s: None)
+    monkeypatch.setattr(LC, "_groq_first_effort",
+                        lambda agent, model: "low" if agent == "set_low" else "medium")   # as agent_settings gives it
+    for agent, first in (("set_low", "low"), ("audio", "medium"), ("fir", "medium"), ("text", "medium")):
+        efforts.clear()
+        c = LC.GroqJSON.__new__(LC.GroqJSON)
+        c.__dict__.update(_client=Fake(), model="openai/gpt-oss-120b", fallback_model=None, label=agent,
+                          calls_made=0, max_calls=5, min_interval_sec=0, _last_call=0)
+        assert c._ask("s json", "u", 4096) is None
+        assert efforts == [first, "low", "low"], agent

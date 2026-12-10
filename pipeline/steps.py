@@ -90,6 +90,8 @@ def clear_case_outputs(out, case_id) -> int:
     removed = 0
     for sub, pattern in patterns:
         for f in (out / sub).glob(pattern):
+            if f.name.endswith("_cache.json"):      # an agent's saved answers, not a run's version: kept
+                continue
             f.unlink()
             removed += 1
     return removed

@@ -97,6 +97,57 @@ def test_a_full_ledger_day_never_moves_to_the_backup(penv):
     assert r.available is False
 
 
+def _day_failover(penv):
+    penv.reg.data["daily_limit_failover"] = {"critique": True}
+
+
+def test_with_daily_failover_a_provider_daily_limit_moves_to_the_backup(penv):
+    _day_failover(penv)
+    primary = FakeGroq([HTTPError(429, "rate limit reached: tokens per day (TPD)")])
+    backup = FakeGroq([{"verdict": "holds"}, {"verdict": "fails"}])
+    r = _router(penv, primary, backup)
+    assert r.ask("s", "u") == {"verdict": "holds"}
+    assert r.last_used["credential_pool"] == "org-b" and r.last_used["pool_failover_from"] == "org-a"
+    assert r.ask("s", "u2") == {"verdict": "fails"} and len(primary.calls) == 1     # the full account is not asked again
+
+
+def test_with_daily_failover_a_full_ledger_day_goes_straight_to_the_backup(penv):
+    _day_failover(penv)
+    penv.led.mark_exhausted("oss-120", agent="critique", pool="CRIT_KEY")
+    primary, backup = FakeGroq([{"never": True}]), FakeGroq([{"ok": 1}])
+    r = _router(penv, primary, backup)
+    assert r.available is True
+    assert r.ask("s", "u") == {"ok": 1} and primary.calls == []
+
+
+def test_with_daily_failover_both_days_full_stops(penv):
+    _day_failover(penv)
+    penv.led.mark_exhausted("oss-120", agent="critique", pool="CRIT_KEY")
+    penv.led.mark_exhausted("oss-120", agent="critique", pool="CRIT_BACKUP_KEY")
+    r = _router(penv, FakeGroq([{"never": True}]), FakeGroq([{"never": True}]))
+    assert r.available is False and r.ask("s", "u") is None
+
+
+def test_daily_failover_is_only_for_the_agents_named(penv):
+    penv.reg.data["daily_limit_failover"] = {"er": True}
+    primary = FakeGroq([HTTPError(429, "rate limit reached: tokens per day (TPD)")])
+    backup = FakeGroq([{"never": True}])
+    assert _router(penv, primary, backup).ask("s", "u") is None and backup.calls == []
+
+
+def test_with_daily_failover_a_minute_limit_still_waits_on_the_same_pool(penv):
+    _day_failover(penv)
+    primary = FakeGroq([HTTPError(429, "rate limit: tokens per minute", retry_after=5), {"ok": 1}])
+    backup = FakeGroq([{"never": True}])
+    assert _router(penv, primary, backup).ask("s", "u") == {"ok": 1} and backup.calls == []
+
+
+def test_the_real_config_lets_only_the_critique_use_its_backup_for_the_day():
+    cfg = json.loads((_root / "config" / "llm_models.json").read_text(encoding="utf-8"))
+    on = {k for k, v in cfg["daily_limit_failover"].items() if not k.startswith("_") and v}
+    assert on == {"critique"}
+
+
 def test_a_minute_limit_waits_on_the_same_pool(penv):
     primary = FakeGroq([HTTPError(429, "rate limit: tokens per minute", retry_after=5), {"ok": 1}])
     backup = FakeGroq([{"never": True}])
@@ -248,7 +299,7 @@ def test_a_backup_pool_is_failover_only_in_the_plan(monkeypatch):
     monkeypatch.setenv("GROQ_CRITIQUE_API_KEY", "x")
     monkeypatch.setenv("GROQ_CRITIQUE_BACKUP_API_KEY", "y")
     p = QP.plan(case="NO_SUCH_CASE", profile="optimized", rounds=1, overrides={"critique": 30})
-    g = next(v for k, v in p["pools"].items() if k.startswith("groq-critique|"))
+    g = next(v for k, v in p["pools"].items() if k.startswith("groq-critique-2|"))
     assert g["failover_only"] == ["groq-critique-backup|openai/gpt-oss-120b"]
     assert not any(k.startswith("groq-critique-backup|") for k in p["pools"])     # never counted as capacity
 

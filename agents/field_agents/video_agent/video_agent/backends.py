@@ -153,7 +153,9 @@ class GeminiBackend:
                         r.ledger().mark_exhausted(self.model, agent="video")
                     raise QuotaUsedUp(f"the daily quota of {self.model} is used up (provider): {msg[:160]}") from None
                 timed_out = "timed out" in msg.lower() or "timeout" in type(e).__name__.lower()
-                overloaded = "503" in msg or "UNAVAILABLE" in msg
+                # the provider's side is busy or slow: 503 overloaded, 504 deadline exceeded, 500/502 server errors
+                overloaded = any(t in msg for t in ("503", "UNAVAILABLE", "504", "DEADLINE_EXCEEDED", "500 INTERNAL",
+                                                    "INTERNAL", "502")) or type(e).__name__ == "ServerError"
                 minute = (err is not None and isinstance(err, r.MinuteLimit)) or "429" in msg or "RESOURCE_EXHAUSTED" in msg
                 if minute:
                     minute_tries += 1
@@ -175,7 +177,7 @@ class GeminiBackend:
                         raise
                 else:
                     raise
-                why = "request timed out" if timed_out else "model overloaded"
+                why = "request timed out" if timed_out else                     "model too slow (deadline exceeded)" if ("504" in msg or "DEADLINE" in msg) else "model overloaded"
                 print(f"    {why}, retrying in {delay}s", flush=True)
                 time.sleep(delay)
                 delay = min(delay * 2, 128)

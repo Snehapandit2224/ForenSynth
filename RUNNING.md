@@ -103,16 +103,24 @@ asks Groq, Qwen and Llama one short question each and unloads them again (the GP
    ```
    Leave out `--enable-video` if the case has no video or video is not set up. `--skip-video` skips the interactive
    reconstruction; `--skip-report` the report.
-   Or use the dashboard (`forensynth_dashboard.html` with `pipeline\api.py` running): pick the case folder on the
-   **Case Manifest** card. The folder must hold exactly one `case_manifest.json`; only it and the files it lists are
-   uploaded (an answer key in the same folder is never sent), and the run uses the manifest's times, clocks and
-   places. Tick *Analyse video* for video, and in *Run Settings* switch *LLM Enabled* on and *Heuristic Only* off
-   (the defaults make no model calls).
+   Or use the dashboard (`pipeline\api.py` running, then http://127.0.0.1:8000): pick or drop the case folder on the
+   **Cases** card. Each file the manifest lists appears on its own card (FIR, Text, Audio, Video) and goes to that
+   agent. The folder must hold exactly one `case_manifest.json`; only it and the files it lists are uploaded (an
+   answer key in the same folder is never sent), and the run uses the manifest's times, clocks and places. There are
+   no switches: video is always analysed, and the run is always the full pipeline (LLM reasoning with the
+   deterministic checks), with up to 3 Critique rounds.
 4. **Open the results** in `output\reports\`:
    - `CASE_X_reconstruction.html` — step through the final timeline with the real evidence
    - `CASE_X_report.pdf` / `CASE_X_report.html` — the report (the HTML has every AI question and answer)
    - `CASE_X_reasoning_log.jsonl` — the full audit log
    Everything is also in `forensynth.db`.
+
+**Evaluating a run** against its answer key (after the run; local, no API calls). In the dashboard, add the
+answer key under Case Evidence: it is uploaded only after the run and scored in the Evaluation tab. Or:
+```
+.venv\Scripts\python.exe -m evaluation.run_eval evaluate --key <answer key> --db forensynth.db --manifest <case folder>\case_manifest.json
+```
+Results go to `output\evaluation\`. Metrics, annotations and options: `evaluation\README.md`.
 
 A rerun of the same case reuses every AI answer it already has (each agent's cache in `output\`), so it is quick.
 

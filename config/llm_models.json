@@ -67,7 +67,7 @@
     "text": {"groq": "GROQ_TEXT_API_KEY"},
     "audio": {"groq": "GROQ_AUDIO_API_KEY"},
     "critique": {"groq": ["GROQ_CRITIQUE_API_KEY", "GROQ_CRITIQUE_BACKUP_API_KEY"]},
-    "_critique_backup": "GROQ_CRITIQUE_BACKUP_API_KEY: a key of a separate, authorised Groq organisation. Used only when the primary is unavailable or its key is refused - never when the primary's per-minute or daily limit is reached. Same model (openai/gpt-oss-120b), its own quota group.",
+    "_critique_backup": "GROQ_CRITIQUE_BACKUP_API_KEY: a key of a separate, authorised Groq organisation. Used when the primary is unavailable, its key is refused, or (daily_limit_failover) its daily limit is reached - never for a per-minute limit. Same model (openai/gpt-oss-120b), its own quota group.",
     "benchmark": {"gemini": "GEMINI_TIMELINE_API_KEY", "groq": "GROQ_CRITIQUE_API_KEY"}
   },
   "shared_keys": {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY"},
@@ -75,6 +75,7 @@
     "_about": [
       "Which Google project / Groq organisation each key belongs to: keys of one project share ONE quota.",
       "Confirmed by the user (2026-12-06): every per-agent key is from a different project, so each has its own quota.",
+      "2026-12-06 (evening): GROQ_CRITIQUE_API_KEY was replaced by a key from another account: its own quota group (groq-critique-2), so the old account's use today is not counted against it.",
       "Keys put in the same project here share one quota (or set",
       "LLM_KEY_PROJECTS=\"GEMINI_ER_API_KEY=gemini-project-b,...\")."
     ],
@@ -87,9 +88,13 @@
     "GROQ_FIR_API_KEY": "groq-fir",
     "GROQ_TEXT_API_KEY": "groq-text",
     "GROQ_AUDIO_API_KEY": "groq-audio",
-    "GROQ_CRITIQUE_API_KEY": "groq-critique",
+    "GROQ_CRITIQUE_API_KEY": "groq-critique-2",
     "GROQ_CRITIQUE_BACKUP_API_KEY": "groq-critique-backup",
     "GROQ_API_KEY": "groq-shared"
+  },
+  "daily_limit_failover": {
+    "_about": "agent -> true: when one of its keys reaches its DAILY limit, the next key in its credentials list (a separate account) answers. User decision, 2026-12-06: the Critique's backup key is from a different account and may be used this way. Per-minute limits still wait on the same key. Every other agent: off.",
+    "critique": true
   },
   "agent_settings": {
     "_about": "per agent, per model: answer_budget, thinking_level, reasoning_effort, temperature (overrides the model's)",

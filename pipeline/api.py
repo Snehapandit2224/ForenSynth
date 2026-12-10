@@ -99,7 +99,7 @@ class RunCaseRequest(BaseModel):
     text_files: list[str] = []
     audio: list[AudioClip] = []
     video_files: list[str] = []
-    analyse_video: bool = False      # video agent is unverified: off unless asked
+    analyse_video: bool = True       # the video agent runs on every clip (the dashboard always sends true)
     fir_file: Optional[str] = None   # the FIR (.txt): anchors the case (time window, people, place)
     ground_truth_file: Optional[str] = None  # the case's ground truth: the run is scored against it
     manifest: bool = False           # the case folder uploaded with /api/upload-case-file: run from its manifest
@@ -452,8 +452,8 @@ def run_case(req: RunCaseRequest):
     block and obs_ids, so ground-truth evaluation still applies. Anything
     else goes through the graph's evidence intake (run_case.py --case):
     text -> text_agent, audio -> audio_agent, obs files merged in, all into
-    one case under req.case_id. Video clips are stored either way but only
-    analysed when analyse_video is set - the video agent is unverified."""
+    one case under req.case_id. Video clips are analysed by the video agent
+    (analyse_video, on by default)."""
     if not _SAFE_ID.fullmatch(req.case_id or ""):
         raise HTTPException(status_code=400, detail="case_id may only contain letters, digits, '_' and '-'")
     obs_paths = [_evidence_path(req.case_id, "obs", f) for f in req.obs_files]
@@ -474,21 +474,26 @@ def run_case(req: RunCaseRequest):
     run_video = (bool(video_paths) or has_video) and req.analyse_video
     warnings: list[str] = []
     if has_video and not run_video:
-        warnings.append("The manifest lists video, but it was not analysed (tick 'Analyse video').")
+        warnings.append("The manifest lists video, but it was not analysed (analyse_video was false).")
     if video_paths and not run_video:
         warnings.append(f"{len(video_paths)} video clip(s) stored but not analysed "
-                        "(tick 'Analyse video' to run the video agent).")
+                        "(analyse_video was false).")
     if not (manifest_path or obs_paths or text_paths or req.audio or run_video or fir_path):
-        raise HTTPException(status_code=400, detail="No evidence to analyse: add an FIR, an obs_only file, "
-                                                    "text documents, audio recordings, "
-                                                    "or enable video analysis.")
+        raise HTTPException(status_code=400, detail="No evidence to analyse: add a case folder, or an FIR, "
+                                                    "text documents, audio recordings or video clips.")
 
     cmd = [PYTHON, RUN_CASE, "--output", str(_root / "output")]
     raw_evidence = bool(text_paths or req.audio or run_video or fir_path)
     if manifest_path:
         case_id = req.case_id
         cmd += ["--case", case_id, "--manifest", str(manifest_path)]
-        if run_video:
+        reused = _reused_video_obs(case_id, manifest_data) if run_video else None
+        if reused:                                    # an earlier video result, merged as it is: no video call
+            cmd += ["--obs-files", str(reused)]
+            run_video = False
+            warnings.append(f"Video: the clips were not analysed again; the earlier result {reused.name} "
+                            f"({reused.parent.name}) was used (FORENSYNTH_REUSE_VIDEO_OBS).")
+        elif run_video:
             cmd.append("--enable-video")
     elif len(obs_paths) == 1 and not raw_evidence:
         case_id = json.loads(obs_paths[0].read_text(encoding="utf-8-sig")).get("case_id") or req.case_id
@@ -532,16 +537,19 @@ def run_case(req: RunCaseRequest):
             child_env[_k] = ""                     # no LLM: no key reaches the child
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                           cwd=str(_root), env=child_env)
+    log_path = _save_console(case_id, proc, child_env)
     if proc.returncode != 0:
         return JSONResponse(status_code=500, content={
-            "error": f"run_case.py exited with code {proc.returncode}",
+            "error": f"run_case.py exited with code {proc.returncode} (full output: {log_path})",
             "stdout": proc.stdout[-4000:],
             "stderr": proc.stderr[-4000:],
         })
 
     meta = _case_meta(case_id) or {"case_id": case_id, "template": "", "fir": {}}
     result = _build_result(case_id, meta, req.no_llm)
+    warnings += _run_warnings(case_id, run_video, manifest_data, req.no_llm)
     result["warnings"] = warnings
+    result["console_log"] = f"output/reports/{log_path.name}"
     result["evidence"] = {
         "obs_files": [p.name for p in obs_paths],
         "text_files": [p.name for p in text_paths],
@@ -557,6 +565,161 @@ def run_case(req: RunCaseRequest):
             case_id, gt_path, {c.filename: c.start_time for c in req.audio},
             None)
     return result
+
+
+def _save_console(case_id: str, proc, env: dict) -> Path:
+    """The pipeline's whole output (the browser gets only its end): output/reports/<case>_console.log. Any API
+    key value that appears is masked."""
+    text = (f"$ exit code {proc.returncode}\n\n=== stdout ===\n{proc.stdout or ''}\n"
+            f"=== stderr ===\n{proc.stderr or ''}")
+    for k, v in env.items():
+        if v and len(v) >= 12 and ("KEY" in k.upper() or "TOKEN" in k.upper()):
+            text = text.replace(v, "[redacted]")
+    path = _root / "output" / "reports" / f"{case_id}_console.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _run_warnings(case_id: str, run_video: bool, manifest_data: Optional[dict], no_llm: bool) -> list:
+    """What a finished run lost without stopping: a modality with no observations, a field agent without its
+    model. Read from the run's own records."""
+    out = []
+    if not os.path.exists(DB_PATH):
+        return out
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        mods = [r[0] for r in conn.execute("SELECT modality FROM observations WHERE case_id=?", (case_id,))]
+        listed = {e.get("modality") for e in (manifest_data or {}).get("evidence", [])}
+        for m in ("video", "audio"):
+            if m in listed and (m != "video" or run_video) and m not in mods:
+                out.append(f"The manifest lists {m}, but the {m} agent produced no observation: the run went on "
+                           f"without it. See the console log.")
+        if not no_llm:
+            trails = {a: (steps or "") for a, steps in conn.execute(
+                "SELECT agent, steps_json FROM reasoning_trails WHERE case_id=? AND agent IN ('fir','text','audio')",
+                (case_id,))}
+            if "fir" in listed and "the LLM gave no answer" in trails.get("fir", ""):
+                out.append("The FIR agent ran without its model (only labelled form fields were read).")
+            if "not read by an LLM (none available)" in trails.get("text", ""):
+                out.append("The Text agent ran without its model: documents were read by rules only.")
+            if '"refused"' in trails.get("audio", "") or ("audio" in listed and "audio" in mods and "audio" not in trails):
+                out.append("The Audio agent did not read the transcript with its model: one observation per "
+                           "utterance, no reported events.")
+    except sqlite3.Error:
+        pass
+    finally:
+        conn.close()
+    return out
+
+
+def _reused_video_obs(case_id: str, manifest_data: Optional[dict]) -> Optional[Path]:
+    """FORENSYNTH_REUSE_VIDEO_OBS=<a video agent's *_video_obs_only.json>: a run from the dashboard merges that
+    earlier result instead of analysing the clips again (no Gemini video call). Off unless set in the window
+    that starts the server; used only when the file is this case's and covers only clips its manifest lists."""
+    raw = os.environ.get("FORENSYNTH_REUSE_VIDEO_OBS", "").strip()
+    if not raw:
+        return None
+    path = Path(raw) if Path(raw).is_absolute() else _root / raw
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"FORENSYNTH_REUSE_VIDEO_OBS: cannot read {path} ({exc})")
+    videos = {e.get("evidence_id") for e in (manifest_data or {}).get("evidence", []) if e.get("modality") == "video"}
+    used = {o.get("evidence_id") for o in data.get("observations", [])}
+    if data.get("case_id") != case_id or not used or not used <= videos:
+        raise HTTPException(status_code=400, detail=f"FORENSYNTH_REUSE_VIDEO_OBS: {path.name} is not a video result "
+                                                    f"of {case_id}'s clips {sorted(videos)}")
+    return path.resolve()
+
+
+# ── Live progress for the dashboard (read-only: output file times, no DB, no effect on the run) ──
+import time as _time
+
+_PROGRESS_FILES = {
+    # stage key : glob patterns under output/ ({c} = case id)
+    "fir":        ["_intake/{c}/{c}__fir_obs_only.json", "_intake/{c}/{c}_fir.json"],
+    "brief":      ["_intake/{c}/{c}_schema.json"],
+    "text":       ["_intake/{c}/{c}__text_obs_only.json"],
+    "audio":      ["_intake/{c}/{c}__audio_obs_only.json"],
+    "video":      ["_intake/{c}/video/{c}/{c}_video_obs_only.json"],
+    "merge":      ["_intake/{c}/{c}_obs_only.json"],
+    "er":         ["er/{c}_er_v*_output.json"],
+    "timeline":   ["timelines/{c}_timeline_V*.json"],
+    "roles":      ["roles/{c}_roles_round*.json"],
+    "critique":   ["critiques/{c}_critique_C*.json"],
+    "showrunner": ["showrunner/{c}_showrunner_C*.json"],
+    "reconstruction": ["reports/{c}_reconstruction.html"],
+    "report":     ["reports/{c}_report.html"],
+}
+
+
+@app.get("/api/progress")
+def run_progress(case_id: str, since: float = 0.0):
+    """Which stages of this case wrote their output since `since` (server epoch seconds).
+    Call it once without `since` before a run to get the server's `now`, then poll with it."""
+    if not _SAFE_ID.fullmatch(case_id or ""):
+        raise HTTPException(status_code=400, detail="case_id may only contain letters, digits, '_' and '-'")
+    out = _root / "output"
+    stages: dict = {}
+    for stage, patterns in _PROGRESS_FILES.items():
+        hits = []
+        for pat in patterns:
+            for f in out.glob(pat.format(c=case_id)):
+                if f.name.endswith("_graph.json"):
+                    continue
+                try:
+                    mtime = f.stat().st_mtime
+                except OSError:
+                    continue
+                if mtime >= since:
+                    hits.append((mtime, f))
+        if hits:
+            hits.sort()
+            stages[stage] = {"count": len(hits), "last": hits[-1][0]}
+    # the Showrunner's latest decision tells which agent a new round reruns
+    decision = None
+    if "showrunner" in stages:
+        files = sorted((out / "showrunner").glob(f"{case_id}_showrunner_C*.json"), key=lambda p: p.stat().st_mtime)
+        try:
+            decision = json.loads(files[-1].read_text(encoding="utf-8")).get("action")
+        except (OSError, ValueError, IndexError):
+            decision = None
+    return {"case_id": case_id, "now": _time.time(), "stages": stages, "decision": decision}
+
+
+class EvaluateRequest(BaseModel):
+    case_id: str
+    ground_truth_file: str           # uploaded with /api/upload?kind=ground_truth AFTER the run finished
+
+
+@app.post("/api/evaluate")
+def evaluate_run(req: EvaluateRequest):
+    """Score a finished run against its ground truth with the independent evaluator (evaluation/): local and
+    deterministic, no API call. The dashboard uploads the ground truth only after the run, so the agents never
+    have it. Writes output/evaluation/<case>_eval.{json,md,png} and prints the summary in this window."""
+    if not _SAFE_ID.fullmatch(req.case_id or ""):
+        raise HTTPException(status_code=400, detail="case_id may only contain letters, digits, '_' and '-'")
+    gt_path = _evidence_path(req.case_id, "ground_truth", req.ground_truth_file)
+    manifest = _case_folder(req.case_id) / MANIFEST_NAME
+    if str(_root) not in sys.path:
+        sys.path.insert(0, str(_root))
+    from evaluation.evaluate import evaluate_case
+    from evaluation.report import headline, summary, write
+    try:
+        rep, reviews = evaluate_case(str(gt_path), DB_PATH, req.case_id,
+                                     manifest=str(manifest) if manifest.is_file() else None,
+                                     ledger=str(_root / "output" / "_quota" / "ledger.json"))
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=400, detail=f"Evaluation not possible: {exc}")
+    paths = write(rep, str(_root / "output" / "evaluation"), reviews)
+    text = summary(rep)
+    print(text, flush=True)                 # the summary, in the server window
+    links = {k: f"output/evaluation/{Path(v).name}" for k, v in paths.items()
+             if k in ("json", "markdown", "figures", "review_queue", "pdf") and Path(v).is_file()}
+    return {"case_id": req.case_id, "scores": headline(rep), "summary_markdown": text, "paths": paths, "links": links,
+            "warnings": rep["meta"]["warnings"], "queued_for_review": rep["reviews"]["queued"],
+            "ground_truth": rep["meta"]["ground_truth"].get("key")}
 
 
 def _evaluate(case_id: str, gt_path: Path, audio_starts: dict, video_logs: Optional[Path]):

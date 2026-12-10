@@ -166,6 +166,17 @@ def test_groq_tokens_per_minute_count_prompt_and_max_tokens(env):
     assert env.led.check("oss-120", 300)[0] == "ok"
 
 
+def test_one_request_may_use_a_whole_empty_minute_but_never_more_than_the_providers(env):
+    # 8000 tpm -> 6400 with the margin: a 7800-token request waits for an empty minute; it is not "used up"
+    assert env.led.check("oss-120", 7800)[0] == "ok"
+    env.led.record("oss-120", 500, "audio")
+    state, wait = env.led.check("oss-120", 7800)
+    assert state == "wait" and 0 < wait <= 60
+    env.clock.t += 61
+    assert env.led.check("oss-120", 7800)[0] == "ok"
+    assert env.led.check("oss-120", 8001)[0] == "day"              # bigger than the provider's minute: never fits
+
+
 def test_ledger_off_records_nothing(monkeypatch, tmp_path):
     monkeypatch.setenv("LLM_QUOTA_LEDGER", "off")
     R.record_usage("oss-120", 100, "text")                            # never raises, writes nothing

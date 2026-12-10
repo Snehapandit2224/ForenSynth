@@ -1,0 +1,39 @@
+{
+  "version": "eval-1.0",
+  "frozen": "Thresholds and rules were fixed before any case was scored and are not tuned on evaluated cases. A change needs a new version, and every report records the config hash.",
+  "similarity_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "event_alignment": {
+    "weights": {"semantic": 0.45, "participants": 0.20, "evidence": 0.25, "objects_location": 0.10},
+    "full": {"score": 0.60, "semantic": 0.45, "participants": 0.50, "evidence": 0.01},
+    "partial": {"score": 0.45, "semantic": 0.35},
+    "ambiguous_margin": 0.05,
+    "duplicate_semantic": 0.90,
+    "under_segment_score": 0.60,
+    "time_tiebreak_max": 0.02,
+    "time_tiebreak_scale_sec": 3600,
+    "partial_credit": 0.5
+  },
+  "entity_alignment": {"min_score": 0.50, "alias_fuzzy": 85},
+  "claim_alignment": {"min_score": 0.55},
+  "uncertainty_alignment": {"min_score": 0.55},
+  "temporal": {"tolerances_sec": [5, 30, 60, 300], "simultaneous_sec": 0},
+  "grounding": {"quote_fuzzy": 95},
+  "rubric": {"semantic_threshold": 0.60, "time_event_match": 0.45, "label_match": 0.55},
+  "label_synonyms": {
+    "supported": ["supported", "holds", "confirmed", "true", "corroborated"],
+    "contradicted": ["contradicted", "wrong", "false", "refuted", "disproved"],
+    "partly_contradicted": ["content_supported_time_contradicted", "partly_contradicted", "partially_contradicted"],
+    "unresolved": ["unresolved", "not_tested", "untested", "undetermined", "unknown", "doubtful", "inconclusive"]
+  },
+  "contradiction_positive": ["contradicted", "partly_contradicted"],
+  "role_synonyms": {
+    "suspect": ["suspect", "perpetrator", "offender", "accused", "person_of_interest", "culprit"],
+    "victim": ["victim"],
+    "complainant": ["complainant", "informant", "reporter"],
+    "witness": ["witness", "eyewitness"],
+    "other": ["other", "none", "bystander", "staff", "uninvolved", "cleared"],
+    "unknown": ["unknown", "unclear", "unidentified"]
+  },
+  "causal_kind_synonyms": {"triggers": "causes", "causes": "causes", "enables": "enables", "motive": "motive", "informs": "informs"},
+  "non_causal_kinds": ["precedes"]
+}

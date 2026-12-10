@@ -272,7 +272,8 @@ def pools(reg, rows: list[dict]) -> dict:
         g = out.setdefault(group, {"agents": [], "rpm": reg.limit(r["model"], "rpm"), "rpd": reg.limit(r["model"], "rpd"),
                                    "tpm": reg.limit(r["model"], "tpm"), "tpd": reg.limit(r["model"], "tpd"),
                                    "scenarios": {}, "reserve_per_call": r.get("reserve_per_call"),
-                                   "failover_only": [reg.quota_group(r["model"], agent, e) for e in envs[1:]]})
+                                   "failover_only": [reg.quota_group(r["model"], agent, e) for e in envs[1:]],
+                                   "daily_failover": bool((reg.data.get("daily_limit_failover") or {}).get(agent))})
         g["agents"].append(agent)
         for name, s in r["scenarios"].items():
             t = g["scenarios"].setdefault(name, {"requests": 0, "tokens": 0})
@@ -341,7 +342,9 @@ def main(argv=None):
             pace = f"; at least {t['min_minutes']} min of calls (per-minute limits)" if t["min_minutes"] is not None else ""
             print(f"      {sc:<10} {t['requests']:>5} req {t['tokens']:>8} tok -> {per_day}{pace}")
         for f in g["failover_only"]:
-            print(f"      backup pool {f}: failover only (an outage or a refused key) - not counted as capacity")
+            why = ("an outage, a refused key, or this pool's daily limit" if g.get("daily_failover")
+                   else "an outage or a refused key")
+            print(f"      backup pool {f}: takes over on {why} - not counted as capacity here")
     if a.json:
         Path(a.json).write_text(json.dumps(p, indent=1), encoding="utf-8")
     return p

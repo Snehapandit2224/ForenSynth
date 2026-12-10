@@ -34,6 +34,10 @@ Evidence Generation 2/
 answer_keys/
 ground_truth/
 *_ground_truth.*
+# evaluation annotations, reviews and review queues contain answers too
+*_gt_annotations.json
+*_reviews.json
+*_review_queue.json
 
 # A designed case's own evidence media is part of the case: kept, so the case can be run after a pull
 !cases_design/*/*/video/*.mp4

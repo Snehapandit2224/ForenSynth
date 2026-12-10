@@ -325,9 +325,13 @@ class QuotaLedger:
         lim = {k: self.registry.limit(model, k) for k in ("rpm", "rpd", "tpm", "tpd")}
         if (lim["rpd"] and u["rpd"] + 1 > lim["rpd"]) or (lim["tpd"] and u["tpd"] + tokens > lim["tpd"]):
             return "day", self._next_reset(model, now)
-        if lim["tpm"] and tokens > lim["tpm"]:
+        # the margin is for the minute's running total: one request may use the provider's whole minute, but only
+        # an empty one. Only a request bigger than the provider's own minute can never fit this model.
+        raw_tpm = self.registry.models.get(model, {}).get("tpm") or None
+        if raw_tpm and tokens > raw_tpm:
             return "day", now                               # can never fit this model's minute: not this model
-        if (lim["rpm"] and u["rpm"] + 1 > lim["rpm"]) or (lim["tpm"] and u["tpm"] + tokens > lim["tpm"]):
+        alone = bool(lim["tpm"]) and tokens > lim["tpm"] and u["tpm"] == 0
+        if (lim["rpm"] and u["rpm"] + 1 > lim["rpm"]) or (lim["tpm"] and u["tpm"] + tokens > lim["tpm"] and not alone):
             group = self._group(model, agent, pool)
 
             def oldest(data):
@@ -707,16 +711,26 @@ class Router:
         self.last_used: dict = {}
         self.events: list[dict] = []                    # every fallback, with its reason
         self.answered_pool: dict | None = None          # the pool of the last answer (project and variable name)
+        # agents whose next pool (a separate account) may answer once a pool's DAILY limit is reached - only where
+        # the user has decided so in config/llm_models.json (daily_limit_failover); per-minute limits still wait
+        self.day_failover = bool((registry.data.get("daily_limit_failover") or {}).get(agent))
+
+    def _day_full(self, m: str, pool: dict) -> bool:
+        return self.registry.models.get(m, {}).get("provider") != "ollama" and             self.ledger.check(m, 0, self.agent, pool["env"] or None)[0] == "day"
 
     # ── what the cache and the agents read ───────────────────────────────────
     def active_pool(self, m: str) -> dict | None:
         """The pool that answers for this model now: the first that is not down (availability or a refused key) and
         has a client. A pool that only reached its quota is NOT down: no later pool is used in its place."""
+        full = None
         for p in self.pools.get(m, []):
             if (m, p["env"]) in self.pool_down or not p["client"].available:
                 continue
+            if self.day_failover and self._day_full(m, p):
+                full = full or p                    # this account's day is used up: the next account, if any
+                continue
             return p
-        return None
+        return full
 
     def usable(self) -> list[str]:
         out = []
@@ -859,8 +873,10 @@ class Router:
                 failed_from = failed_from or pool["project"]
                 self.events.append({"model": m, "why": f"credential pool {pool['project']}: {value}", "at": time.time(),
                                     "failover_to": nxt["project"]})
+                kind = ("daily limit - this agent may use its next account (daily_limit_failover)"
+                        if "daily limit" in value else "availability or a refused key - not a quota limit")
                 note(self.label, "credential pool", f"{m} on {pool['project']}", "changed",
-                     f"{value} (availability or a refused key - not a quota limit)", f"the same question on {nxt['project']}")
+                     f"{value} ({kind})", f"the same question on {nxt['project']}")
                 continue
             return None                                       # a quota limit, a refusal, a bad answer: as before
 
@@ -876,6 +892,8 @@ class Router:
             if not local:
                 state, value = self.ledger.wait_for(m, estimate, MAX_WAIT_SEC, self.agent, env)
                 if state == "day":
+                    if self.day_failover:
+                        return "failover", "its daily limit is reached (ledger)"
                     self._skip(m, "its daily limit is reached (ledger)", down=False)
                     return "stop", None
                 if state == "wait":
@@ -910,6 +928,8 @@ class Router:
                 self.sleep(min(exc.retry_after or 20.0, MAX_WAIT_SEC))
             except DayLimit:
                 self.ledger.mark_exhausted(m, agent=self.agent, pool=env)
+                if self.day_failover:
+                    return "failover", "the provider says its daily limit is reached"
                 self._skip(m, "the provider says its daily limit is reached", down=False)
                 return "stop", None
             except Unavailable as exc:

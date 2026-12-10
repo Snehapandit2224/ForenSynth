@@ -41,12 +41,30 @@ if str(Path(__file__).resolve().parent) not in _sys.path:
     _sys.path.insert(0, str(Path(__file__).resolve().parent))
 import execution_profile as _profile  # noqa: E402
 
+
+def fill_from_env_file(path) -> list:
+    """After load_dotenv: a variable that exists but is EMPTY (e.g. set blank in Windows) takes the .env value.
+    load_dotenv never overrides an existing variable, so a blank one silently hid the key. A non-empty value set
+    in the shell still wins. Returns the names filled (never their values)."""
+    try:
+        from dotenv import dotenv_values
+    except ImportError:
+        return []
+    filled = []
+    for k, v in (dotenv_values(path) or {}).items():
+        if v and k in os.environ and not os.environ[k].strip():
+            os.environ[k] = v
+            filled.append(k)
+    return filled
+
+
 _profile.snapshot()                     # what the shell set, before .env is read (the shell wins over the profile)
 try:
     from dotenv import load_dotenv
     load_dotenv(dotenv_path=Path(__file__).parents[1] / ".env")
 except ImportError:
     pass
+fill_from_env_file(Path(__file__).parents[1] / ".env")
 _profile.apply()                        # FORENSYNTH_PROFILE: baseline (default) | optimized - before any agent reads it
 
 log = logging.getLogger("forensynth.llm_client")
@@ -171,6 +189,18 @@ def _groq_key(agent: str | None) -> tuple[str, str]:
         return os.environ.get("GROQ_API_KEY", "").strip(), "GROQ_API_KEY"
 
 
+def _ledger_tpm(model: str) -> int | None:
+    """The provider's own per-minute token limit for this model, as the registry gives it (no safety margin): the
+    ledger lets one request use a whole empty minute, and keeps the margin for the minute's running total."""
+    if os.environ.get("LLM_QUOTA_LEDGER", "").lower() == "off":
+        return None
+    try:
+        from llm_router import ledger
+        return ledger().registry.models.get(model, {}).get("tpm") or None
+    except Exception:
+        return None
+
+
 def _reserve(model: str, tokens: int, agent: str) -> tuple[str, float]:
     try:
         from llm_router import reserve
@@ -186,6 +216,17 @@ def _groq_temperature(model: str) -> float:
         return 0.0 if t is None else float(t)
     except Exception:
         return 0.0
+
+
+def _groq_first_effort(agent: str, model: str) -> str:
+    """The reasoning effort of a question's first attempt: the agent's setting in the registry (agent_settings), else
+    medium. Retries always reason less (low)."""
+    try:
+        from llm_router import ModelRegistry
+        e = ModelRegistry().settings(agent or "", model).get("reasoning_effort")
+        return str(e) if e in ("low", "medium", "high") else "medium"
+    except Exception:
+        return "medium"
 
 
 class GroqJSON:
@@ -221,8 +262,9 @@ class GroqJSON:
 
     def ask(self, system: str, user: str, max_tokens: int = 4096, schema: dict | None = None) -> dict | None:
         # `schema` is accepted for the same ask() as the other clients; Groq's JSON mode is used either way
+        was_available = self.available
         answer = self._ask(system, user, max_tokens)
-        if self.available:
+        if was_available:                     # also when this question switched the client off (a daily limit)
             record_call(self.label, self.model, system, user, answer)
         return answer
 
@@ -236,10 +278,17 @@ class GroqJSON:
         # (8000 on the free tier), so a large max_tokens gets a request
         # rejected outright (HTTP 413) even when the real answer is short.
         prompt_est = int((len(system) + len(user)) / 3.2)
-        max_tokens = min(max_tokens, TPM_LIMIT - prompt_est - 200)
+        # one request may use the provider's whole minute (the ledger sends it into an empty minute); the safety
+        # margin is kept for the minute's running total, not for the size of one request
+        tpm = min(TPM_LIMIT, _ledger_tpm(self.model) or TPM_LIMIT)
+        first_effort = _groq_first_effort(self.label, self.model)
+        if "json" not in (system + user).lower():
+            # Groq refuses JSON mode (400) unless the messages say "json" somewhere
+            system = system.rstrip() + "\nAnswer in JSON."
+        max_tokens = min(max_tokens, tpm - prompt_est - 200)
         if max_tokens < MIN_GROQ_ANSWER:
             # no forced minimum: a request bigger than the minute's tokens is refused by Groq (413) all the same
-            log.warning("The prompt (~%d tokens) leaves no room for an answer within %d tokens a minute.", prompt_est, TPM_LIMIT)
+            log.warning("The prompt (~%d tokens) leaves no room for an answer within %d tokens a minute.", prompt_est, tpm)
             note(self.label, "model", self.model, "refused", "the prompt leaves no room for an answer in the "
                  "per-minute token limit")
             return None
@@ -252,6 +301,8 @@ class GroqJSON:
                     self.model, self.fallback_model = self.fallback_model, None
                     continue
                 log.warning("Daily limit for %s reached (ledger) - no more LLM calls in this run.", self.model)
+                note(self.label, "model", self.model, "refused", "its daily limit is reached (ledger): no more "
+                     "model calls in this run - the rest is read by rules")
                 self._client = None
                 return None
             if state == "wait":
@@ -272,7 +323,7 @@ class GroqJSON:
                     max_tokens=max_tokens,
                     # Retries think less: long reasoning is what eats the token
                     # budget and truncates the JSON in the first place.
-                    reasoning_effort="medium" if attempt == 0 else "low",
+                    reasoning_effort=first_effort if attempt == 0 else "low",
                 )
                 _count_usage(self.model, getattr(getattr(resp, "usage", None), "total_tokens", None),
                              system, user, self.label)
@@ -296,6 +347,7 @@ class GroqJSON:
                         log.info("Recovered JSON from failed_generation (attempt %d).", attempt + 1)
                         return parsed
                 log.warning("LLM call failed (attempt %d): %s", attempt + 1, _redact(msg)[:200])
+                note(self.label, "model", self.model, "failed", f"attempt {attempt + 1}: {_redact(msg)[:200]}")
                 if "per day" in msg:
                     # waiting seconds cannot help
                     if self.fallback_model:
@@ -304,6 +356,8 @@ class GroqJSON:
                         self.model, self.fallback_model = self.fallback_model, None
                         continue
                     log.warning("Daily Groq limit reached - no more LLM calls in this run.")
+                    note(self.label, "model", self.model, "refused", "Groq says its daily limit is reached: no more "
+                         "model calls in this run - the rest is read by rules")
                     self._client = None
                     return None
                 m = re.search(r"Limit (\d+), Requested (\d+)", msg)
